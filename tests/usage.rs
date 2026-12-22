@@ -1,6 +1,40 @@
 use oar::*;
 use serde_json::{Value, json};
 #[test]
+fn kimi_reads_the_current_quota_rows() {
+    let read = |v: Value| json!(project_kimi_usage(&v, None, None, None).unwrap());
+    let account = json!({"kind":"account"});
+    assert_eq!(
+        read(json!({"usages":{
+            "limit_5h":{"used_ratio":0.5,"reset_time":"2030-01-01T00:00:00Z"},
+            "limit_7d":{"used_ratio":"0.25"},
+            "limit_month_total":{"used_ratio":-1},
+            "limit_month_code":{"used_ratio":1},
+            "limit_new":{"used_ratio":1},
+        }})),
+        json!({"kind":"available","rateLimited":true,"windows":[
+            {"label":"5h limit","usedRatio":0.5,"resetsAt":"2030-01-01T00:00:00.000Z","scope":account},
+            {"label":"Weekly limit","usedRatio":0.25,"scope":account},
+            {"label":"Monthly code limit","usedRatio":1,"scope":account},
+        ]})
+    );
+    // Current rows win; the older shape still serves when none is usable.
+    let old = json!({"used":10,"limit":10});
+    let both = read(json!({"usages":{"limit_7d":{"used_ratio":0.25}},"usage":old}));
+    assert_eq!(both["windows"][0]["usedRatio"], 0.25);
+    let damaged = read(json!({"usages":{"limit_7d":{"used_ratio":"broken"}},"usage":old}));
+    assert_eq!(damaged["windows"][0]["usedRatio"], 1.0);
+    assert!(
+        project_kimi_usage(
+            &json!({"usages":{"limit_7d":{"used_ratio":"broken"}}}),
+            None,
+            None,
+            None
+        )
+        .is_err()
+    );
+}
+#[test]
 fn account_usage_matches_the_checkout() {
     let cases: Vec<Value> = serde_json::from_str(include_str!("fixtures/usage.json")).unwrap();
     for (i, row) in cases.iter().enumerate() {
