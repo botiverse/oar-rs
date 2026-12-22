@@ -362,6 +362,15 @@ impl Web {
     pub fn kernel(&self, id: &str, o: &SessionOptions) -> SessionKernel {
         SessionKernel::build(id.into(), self.endpoint.redactor.clone(), o.retained_bytes)
     }
+    /// Shut down in a task of its own: a caller that stops waiting at its
+    /// deadline must not cut a login refresh Kimi is still saving.
+    pub async fn finish(mut self) -> Result<process::Exit> {
+        tokio::spawn(async move { self.shutdown().await })
+            .await
+            .map_err(|_| Error::protocol("Kimi shutdown was interrupted"))?
+    }
+    /// Kimi finishes a login refresh in flight and then exits by itself, so it
+    /// gets the ordinary grace period (see `refresh.rs`).
     pub async fn shutdown(&mut self) -> Result<process::Exit> {
         if !self.process.exited() {
             self.process.capture_descendants().await;
@@ -377,7 +386,7 @@ impl Web {
                 }
                 None
             };
-            if let Ok(Some(exit)) = timeout(Duration::from_secs(2), shutdown).await {
+            if let Ok(Some(exit)) = timeout(process::host_kill_grace(), shutdown).await {
                 return Ok(exit);
             }
             self.process.stop();

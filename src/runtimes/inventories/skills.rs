@@ -81,7 +81,7 @@ fn project(id: &str, v: &Value) -> Result<SkillEntry> {
     Ok(skill)
 }
 async fn kimi_catalog(ins: &Installation, o: &SessionOptions) -> Result<Value> {
-    let mut web = kimi::Web::start(ins, o, false)
+    let web = kimi::Web::start(ins, o, false)
         .await?
         .ok_or_else(malformed)?;
     let api = &web.endpoint;
@@ -105,7 +105,7 @@ async fn kimi_catalog(ins: &Installation, o: &SessionOptions) -> Result<Value> {
         Ok(data?)
     }
     .await;
-    web.shutdown().await?;
+    web.finish().await?;
     result
 }
 async fn opencode_catalog(ins: &Installation, o: &SessionOptions) -> Result<Snapshot> {

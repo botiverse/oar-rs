@@ -18,10 +18,12 @@ type Socket =
     tokio_tungstenite::WebSocketStream<tokio_tungstenite::MaybeTlsStream<tokio::net::TcpStream>>;
 mod endpoint;
 mod projection;
+mod refresh;
 mod socket;
 use endpoint::Endpoint;
 pub(crate) use endpoint::Web;
 pub use projection::*;
+pub(crate) use refresh::refresh_settled;
 
 pub fn kap_candidate(version: Option<&str>) -> bool {
     version_at_least(version, "2.7.3")

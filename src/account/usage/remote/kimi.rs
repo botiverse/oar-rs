@@ -166,7 +166,7 @@ pub fn project_kimi_native_usage(v: &Value) -> Result<Snapshot> {
     }))
 }
 async fn native(ins: &Installation, q: &QueryOptions, token_file: &Path) -> Result<Snapshot> {
-    let mut web = runtimes::kimi::Web::start(ins, &q.session(), false)
+    let web = runtimes::kimi::Web::start(ins, &q.session(), false)
         .await?
         .ok_or_else(|| Error::protocol("No Kimi Web server"))?;
     let read = async {
@@ -206,7 +206,7 @@ async fn native(ins: &Installation, q: &QueryOptions, token_file: &Path) -> Resu
         Ok(result)
     }
     .await;
-    let _ = web.shutdown().await;
+    let _ = web.finish().await;
     read
 }
 fn revoked(v: &Value) -> bool {

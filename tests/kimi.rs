@@ -2,7 +2,7 @@
 mod common;
 use common::*;
 use oar::*;
-use std::time::Duration;
+use std::{fs, time::Duration};
 use tokio::time::timeout;
 const WAIT: Duration = Duration::from_secs(5);
 fn engine(d: &tempfile::TempDir) -> Installation {
@@ -269,4 +269,41 @@ async fn kap_an_http_failure_alone_does_not_end_the_session() {
         .ensure_accepted()
         .unwrap();
     s.dispose().await.unwrap();
+}
+/// A login due for renewal, and Kimi with a refresh that takes three seconds.
+fn refreshing_kimi(lock_after_ms: u32) -> (tempfile::TempDir, Installation, QueryOptions) {
+    let d = tempfile::tempdir().unwrap();
+    fs::create_dir(d.path().join("credentials")).unwrap();
+    fs::write(
+        d.path().join("credentials/kimi-code.json"),
+        r#"{"access_token":"old","refresh_token":"retired","expires_at":100,"expires_in":900}"#,
+    )
+    .unwrap();
+    let i = local_fixture(d.path(), "kimi-refresh.mjs", "2.10.2");
+    let q = QueryOptions::new(d.path())
+        .env("KIMI_CODE_HOME", d.path().to_str().unwrap())
+        .env("FAKE_KIMI_LOCK_AFTER_MS", lock_after_ms.to_string());
+    (d, i, q)
+}
+fn refresh_saved(d: &tempfile::TempDir) -> bool {
+    fs::read_to_string(d.path().join("credentials/kimi-code.json"))
+        .unwrap()
+        .contains("rotated")
+}
+#[tokio::test]
+async fn skill_discovery_lets_kimi_save_a_login_refresh() {
+    let (d, i, q) = refreshing_kimi(0);
+    let r = kimi_runtime().skills(&i, &q).await.unwrap();
+    assert!(matches!(r, InventoryResult::Ok { .. }), "{r:?}");
+    assert!(refresh_saved(&d));
+}
+#[tokio::test]
+async fn auth_status_lets_kimi_save_a_login_refresh() {
+    // The answer can arrive before the refresh takes its lock.
+    for lock_after in [0, 500] {
+        let (d, i, q) = refreshing_kimi(lock_after);
+        let status = kimi_runtime().auth_status(&i, &q).await.unwrap();
+        assert!(status.logged_in());
+        assert!(refresh_saved(&d), "lock after {lock_after} ms");
+    }
 }

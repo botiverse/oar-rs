@@ -49,6 +49,9 @@ fn kill_grace(value: Option<&str>) -> Duration {
         .map(|ms| Duration::from_millis(ms.ceil() as u64))
         .unwrap_or(Duration::from_secs(10))
 }
+pub(crate) fn host_kill_grace() -> Duration {
+    kill_grace(std::env::var("OAR_KILL_GRACE_MS").ok().as_deref())
+}
 #[derive(Clone)]
 pub(crate) struct Launch {
     pub program: PathBuf,
@@ -292,10 +295,7 @@ async fn tail(mut reader: impl AsyncRead + Unpin, tail: Arc<Mutex<DiagnosticTail
 }
 impl Process {
     pub fn open(launch: &Launch) -> Result<(Arc<Self>, mpsc::UnboundedReceiver<Message>)> {
-        Self::open_with_grace(
-            launch,
-            kill_grace(std::env::var("OAR_KILL_GRACE_MS").ok().as_deref()),
-        )
+        Self::open_with_grace(launch, host_kill_grace())
     }
 
     fn open_with_grace(

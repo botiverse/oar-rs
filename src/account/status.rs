@@ -292,7 +292,19 @@ async fn inspect(id: &str, ins: &Installation, q: &QueryOptions) -> Result<AuthS
             } else {
                 unknown()
             };
-            w.close().await?;
+            if id == "kimi" {
+                let home = dir(q, "KIMI_CODE_HOME", ".kimi-code")?;
+                // In a task of its own: the wait outlives a caller's deadline.
+                let close = tokio::spawn(async move {
+                    runtimes::kimi::refresh_settled(&home).await;
+                    w.close().await
+                });
+                close
+                    .await
+                    .map_err(|_| Error::protocol("Kimi shutdown was interrupted"))??;
+            } else {
+                w.close().await?;
+            }
             return Ok(status);
         }
         "muse" => {
