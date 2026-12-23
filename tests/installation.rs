@@ -141,6 +141,86 @@ async fn successful_probes_are_coalesced_and_cache_tracks_env_and_file_replaceme
     );
     assert_eq!(count(), 3);
 }
+/// The runtime, its pin, its help text and its `--version` output up to the version.
+type Native = (&'static str, &'static str, &'static str, &'static str);
+/// Moves a CLI that logs each start to `$HOME/count` into place.
+fn place(dir: &Path, name: &str, help: &str, version: &str) -> PathBuf {
+    let body = format!(
+        "echo x >> \"$HOME/count\"\nif [ \"$1\" = --version ];then echo '{version}';else echo '{help}';fi"
+    );
+    let file = dir.join(name);
+    fs::rename(bin(dir, "next", &body), &file).unwrap();
+    file
+}
+#[tokio::test]
+async fn upgrades_that_replace_the_command_are_cached() {
+    let cases: [Native; 4] = [
+        (
+            "antigravity",
+            "OAR_ANTIGRAVITY_BIN",
+            "Usage of agy: --conversation",
+            "",
+        ),
+        ("devin", "OAR_DEVIN_BIN", "", "devin "),
+        (
+            "fx",
+            "OAR_FX_BIN",
+            "Start an ACP server over stdio --permission-mode <mode>",
+            "",
+        ),
+        ("oi", "OAR_OI_BIN", "oi rpc ACP --no-save", "oi "),
+    ];
+    for (id, pin, help, prefix) in cases {
+        let d = tempfile::tempdir().unwrap();
+        let count = || {
+            fs::read_to_string(d.path().join("count"))
+                .unwrap()
+                .lines()
+                .count()
+        };
+        let file = place(d.path(), "cli", help, &format!("{prefix}2.0.0"));
+        let mut o = env(d.path());
+        o.env.insert(pin.into(), Some(file.display().to_string()));
+        let (x, y) = tokio::join!(probe_installation(id, &o), probe_installation(id, &o));
+        assert_eq!(x.unwrap().version(), Some("2.0.0"), "{pin}");
+        assert_eq!(y.unwrap().version(), Some("2.0.0"), "{pin}");
+        // The help check and --version, once each.
+        assert_eq!(count(), 2, "{pin}");
+        place(d.path(), "cli", help, &format!("{prefix}2.0.1"));
+        assert_eq!(
+            probe_installation(id, &o).await.unwrap().version(),
+            Some("2.0.1")
+        );
+        assert_eq!(count(), 4, "{pin}");
+    }
+}
+#[tokio::test]
+async fn an_unchanged_launcher_reports_the_release_behind_it() {
+    let cases: [Native; 2] = [
+        ("muse", "OAR_MUSE_BIN", "", "Muse Code "),
+        (
+            "minimax-code",
+            "OAR_MINIMAX_CODE_BIN",
+            "Run MiniMax Code as an Agent Client Protocol server over stdio",
+            "",
+        ),
+    ];
+    for (id, pin, help, prefix) in cases {
+        let d = tempfile::tempdir().unwrap();
+        let launcher = bin(d.path(), "launcher", "exec \"$HOME/release\" \"$@\"");
+        let mut o = env(d.path());
+        o.env
+            .insert(pin.into(), Some(launcher.display().to_string()));
+        for version in ["2.0.0", "2.0.1"] {
+            place(d.path(), "release", help, &format!("{prefix}{version}"));
+            assert_eq!(
+                probe_installation(id, &o).await.unwrap().version(),
+                Some(version),
+                "{pin}"
+            );
+        }
+    }
+}
 #[tokio::test]
 async fn path_aliases_do_not_claim_to_be_distinct_installs() {
     let d = tempfile::tempdir().unwrap();

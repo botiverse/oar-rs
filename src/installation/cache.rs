@@ -135,10 +135,9 @@ pub(super) async fn probe(
     options: &ProbeOptions,
     prefix: &[String],
 ) -> Result<Installation> {
-    if matches!(
-        id,
-        "antigravity" | "devin" | "muse" | "fx" | "minimax-code" | "vibe" | "dim" | "bub" | "oi"
-    ) {
+    // Muse and MiniMax Code install a launcher that an upgrade leaves unchanged,
+    // so its stamp says nothing about the version. The other three are unchecked.
+    if matches!(id, "muse" | "minimax-code" | "vibe" | "dim" | "bub") {
         return uncached(id, command, options, prefix).await;
     }
     let key = cache_key(id, &command, &options.env, prefix);
