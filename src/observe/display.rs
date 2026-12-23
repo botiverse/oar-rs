@@ -68,11 +68,12 @@ fn tool_kind(runtime: &str, tool: &str, input: &Value) -> ToolActionKind {
                 s.char_indices()
                     .any(|(i, c)| c == '_' && i > 0 && i + 1 < s.len())
             })
+        // `<server>___<tool>`, from droid 1.32.2 `<server>__<tool>`.
         || runtime == "factory"
-            && !tool.starts_with("___")
-            && !tool.ends_with("___")
-            && tool.contains("___")
             && !tool.contains(['\n', '\r'])
+            && ["___", "__"].iter().any(|join| {
+                tool.contains(join) && !tool.starts_with(join) && !tool.ends_with(join)
+            })
         || runtime == "qwen" && tool == "tool_call" && key(input, "name").starts_with("mcp__")
     {
         return ToolActionKind::Mcp;

@@ -116,6 +116,27 @@ fn confirmation(o: &SessionOptions, settings: &Value) -> Result<()> {
     }
     Ok(())
 }
+/// From 1.28.0 droid reports an effort its model does not list as applied, while
+/// its provider request carries another level or none. Before that it clamped
+/// the report. Its open answer lists each model's levels.
+fn listed_effort(o: &SessionOptions, opened: &Value) -> Result<()> {
+    let Some(effort) = &o.effort else {
+        return Ok(());
+    };
+    let settings = &opened["settings"];
+    let model = o.model.as_deref().or(settings["modelId"].as_str());
+    let levels = list(&opened["availableModels"])
+        .iter()
+        .find(|m| m["id"].as_str() == model)
+        .and_then(|m| m["supportedReasoningEfforts"].as_array());
+    if levels.is_some_and(|levels| levels.iter().all(|v| v != effort.as_str())) {
+        return Err(Error::unsupported(
+            "effort",
+            "Droid does not list this reasoning effort for the model",
+        ));
+    }
+    Ok(())
+}
 fn open_error(e: NativeError, o: &SessionOptions) -> Error {
     if e.native["code"] == -32004
         && let Some(id) = &o.resume
@@ -209,6 +230,8 @@ pub async fn open(
             let k = wire.kernel(&id, &o);
             k.opened(placement, SessionPlacement::Isolated)?;
             wire.bind(k.clone(), projection);
+            // Before a resumed session's saved settings are changed.
+            listed_effort(&o, &opened)?;
             if let Err(error) = confirmation(&o, &opened["settings"]) {
                 if o.resume.is_none() {
                     return Err(error);

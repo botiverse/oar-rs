@@ -262,3 +262,43 @@ async fn a_late_cancelled_end_for_a_returned_steer_does_not_end_the_new_turn() {
     }));
     s.dispose().await.unwrap();
 }
+#[tokio::test]
+async fn an_effort_the_model_does_not_list_is_refused() {
+    let d = tempfile::tempdir().unwrap();
+    let runtime = factory_runtime();
+    let i = local_fixture(d.path(), "droid-efforts.mjs", "1.40.0");
+    let methods = d.path().join("methods");
+    let o = SessionOptions::new(d.path()).env("DROID_METHODS", methods.to_string_lossy());
+    let refused = |r: Result<Session>| matches!(r, Err(Error::UnsupportedOption { .. }));
+    let open = |o: SessionOptions| timeout(WAIT, runtime.session(&i, o));
+
+    assert!(refused(open(o.clone().effort("xhigh")).await.unwrap()));
+    assert!(refused(
+        open(o.clone().model("narrow").effort("xhigh"))
+            .await
+            .unwrap()
+    ));
+    // A model droid lists nothing for keeps droid's own answer.
+    for (model, effort) in [("narrow", "high"), ("wide", "xhigh"), ("custom", "xhigh")] {
+        let s = open(o.clone().model(model).effort(effort))
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(s.model().value.as_deref(), Some(model));
+        assert_eq!(s.effort().value.as_deref(), Some(effort));
+        s.dispose().await.unwrap();
+    }
+
+    // Refused before the saved session's settings are changed.
+    std::fs::remove_file(&methods).unwrap();
+    let resumed = o.resume("11111111-1111-4111-8111-111111111111");
+    assert!(refused(
+        open(resumed.clone().effort("xhigh")).await.unwrap()
+    ));
+    let sent = std::fs::read_to_string(&methods).unwrap();
+    assert!(sent.contains("droid.load_session"), "{sent}");
+    assert!(!sent.contains("droid.update_session_settings"), "{sent}");
+    let s = open(resumed.effort("high")).await.unwrap().unwrap();
+    assert_eq!(s.effort().value.as_deref(), Some("high"));
+    s.dispose().await.unwrap();
+}

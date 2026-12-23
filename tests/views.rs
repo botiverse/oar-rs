@@ -92,6 +92,15 @@ fn actions_and_recovery() {
         classify_tool("qwen", "tool_call", Some(r#"{"name":"mcp__foo__read"}"#)).kind,
         ToolActionKind::Mcp
     );
+    for (tool, kind) in [
+        ("echo___echo", ToolActionKind::Mcp),
+        ("echo__echo", ToolActionKind::Mcp),
+        ("__echo", ToolActionKind::Other),
+        ("echo__", ToolActionKind::Other),
+        ("echo_echo", ToolActionKind::Other),
+    ] {
+        assert_eq!(classify_tool("factory", tool, None).kind, kind, "{tool}");
+    }
     assert_eq!(
         classify_tool("antigravity", "call_mcp_tool", None).kind,
         ToolActionKind::Mcp
