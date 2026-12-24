@@ -307,3 +307,37 @@ async fn auth_status_lets_kimi_save_a_login_refresh() {
         assert!(refresh_saved(&d), "lock after {lock_after} ms");
     }
 }
+#[tokio::test]
+async fn queries_without_kimis_lock_renew_a_due_login_once() {
+    let d = tempfile::tempdir().unwrap();
+    fs::create_dir(d.path().join("credentials")).unwrap();
+    fs::write(
+        d.path().join("credentials/kimi-code.json"),
+        r#"{"access_token":"old","refresh_token":"retired","expires_at":100,"expires_in":900}"#,
+    )
+    .unwrap();
+    let i = local_fixture(d.path(), "kimi-unlocked.mjs", "2.10.2");
+    let q = QueryOptions::new(d.path())
+        .env("KIMI_CODE_HOME", d.path().to_str().unwrap())
+        .env("KIMI_DISABLE_OAUTH_LOCK", "1");
+    let usage_options = AccountUsageReadOptions {
+        query: q.clone(),
+        ..Default::default()
+    };
+    let kimi = kimi_runtime();
+    let (status, models, skills, usage) = tokio::join!(
+        kimi.auth_status(&i, &q),
+        kimi.list_models(&i, &q),
+        kimi.skills(&i, &q),
+        kimi.account_usage(&i, &usage_options),
+    );
+    assert!(status.unwrap().logged_in());
+    let models = models.unwrap();
+    assert!(matches!(models, ListModelsResult::Ok { .. }), "{models:?}");
+    let skills = skills.unwrap();
+    assert!(matches!(skills, InventoryResult::Ok { .. }), "{skills:?}");
+    usage.unwrap();
+    assert!(refresh_saved(&d));
+    let requests = fs::read_to_string(d.path().join("requests")).unwrap();
+    assert_eq!(requests, "retired\n");
+}

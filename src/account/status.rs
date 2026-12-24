@@ -272,6 +272,13 @@ async fn inspect(id: &str, ins: &Installation, q: &QueryOptions) -> Result<AuthS
             });
         }
         "factory" | "kimi" => {
+            let kimi = if id == "kimi" {
+                let home = runtimes::kimi::code_home(&q.env)?;
+                let turn = runtimes::kimi::refresh_turn(&home, &q.env).await;
+                Some((home, turn))
+            } else {
+                None
+            };
             let w = Wire::open(acp_auth_launch(id, ins, q)?, WireOptions::new(Codec::Rpc))?;
             let init = w.call("initialize", acp_init(false)).await?;
             let status = if id == "factory" {
@@ -292,12 +299,14 @@ async fn inspect(id: &str, ins: &Installation, q: &QueryOptions) -> Result<AuthS
             } else {
                 unknown()
             };
-            if id == "kimi" {
-                let home = dir(q, "KIMI_CODE_HOME", ".kimi-code")?;
+            if let Some((home, turn)) = kimi {
+                let env = q.env.clone();
                 // In a task of its own: the wait outlives a caller's deadline.
                 let close = tokio::spawn(async move {
-                    runtimes::kimi::refresh_settled(&home).await;
-                    w.close().await
+                    runtimes::kimi::refresh_settled(&home, &env).await;
+                    let closed = w.close().await;
+                    drop(turn);
+                    closed
                 });
                 close
                     .await
