@@ -6,7 +6,15 @@ use FailureClass::*;
 use regex::Regex;
 use std::sync::LazyLock;
 
+/// An error's words: its message, and its `data` when that is text. The ACP SDK
+/// answers an error its agent did not map with a bare "Internal error" and the
+/// thrown message in `data.details` (kimi, bub); those words replace it.
 fn reason(v: &Value) -> String {
+    if v["message"] == "Internal error"
+        && let Some(details) = nonempty(&v["data"], "details")
+    {
+        return details;
+    }
     let mut reason = text(v, "message")
         .or_else(|| text(v, "error"))
         .or_else(|| v.as_str().map(str::to_owned))
@@ -468,5 +476,44 @@ impl TurnEvidence {
             };
         }
         TurnOutcome::completed()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn an_unmapped_error_says_the_agents_own_words() {
+        for (message, data, expected) in [
+            (
+                "Internal error",
+                json!({"details":"Model \"nope\" is not configured"}),
+                "Model \"nope\" is not configured",
+            ),
+            ("Internal error", json!({"details":" "}), "Internal error"),
+            ("Internal error", json!({"details":7}), "Internal error"),
+            ("Internal error", Value::Null, "Internal error"),
+            ("Internal error", json!("words"), "Internal error: words"),
+            ("Refused", json!({"details":"more"}), "Refused"),
+        ] {
+            let native = json!({"code":-32603,"message":message,"data":data});
+            let error = wire::NativeError {
+                message: message.into(),
+                native: native.clone(),
+                exited: false,
+            };
+            let Error::Protocol(opened) = open_error("kimi", "session/set_model", error) else {
+                panic!("{native}")
+            };
+            assert_eq!(opened, expected);
+            let mut packet = Packet::new("session/prompt", native);
+            packet.error = true;
+            let outcome = TurnEvidence::default().outcome("kimi", &packet, false);
+            assert!(
+                matches!(&outcome, TurnOutcome::Failed { reason, .. } if reason == expected),
+                "{outcome:?}"
+            );
+        }
     }
 }
