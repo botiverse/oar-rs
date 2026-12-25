@@ -16,8 +16,20 @@ pub(super) struct Live {
     pub native: bool,
     pub compact: Option<Manual>,
     pub abort: bool,
+    /// Pi compacts before it answers the prompt that needs it (1.9.0).
+    pub compacting: tokio::sync::watch::Sender<bool>,
     pub fallback: abort::AbortFallback,
     pub next: Option<(String, Option<String>)>,
+}
+impl Live {
+    /// The prompt ended without a run of its own.
+    pub fn unstarted(&mut self) {
+        self.active = self.native;
+        self.abort = false;
+        if !self.native {
+            self.fallback.clear()
+        }
+    }
 }
 pub(super) struct Manual {
     pub request: String,
@@ -59,6 +71,7 @@ impl Projector for PiProjection {
         let mut live = self.live.lock();
         live.fallback.clear();
         live.compact = None;
+        live.compacting.send_replace(false);
     }
     fn project(&mut self, p: &mut Packet) -> Vec<E> {
         let mut ev = vec![];
@@ -134,8 +147,7 @@ impl Projector for PiProjection {
                                 input_id: command.flatten(),
                             });
                             if prompt {
-                                live.active = live.native;
-                                live.abort = false
+                                live.unstarted()
                             }
                         }
                         "started" => {
@@ -146,10 +158,7 @@ impl Projector for PiProjection {
                                 input_id: command.flatten(),
                             })
                         }
-                        _ if v["success"] == false && prompt => {
-                            live.active = live.native;
-                            live.abort = false
-                        }
+                        _ if v["success"] == false && prompt => live.unstarted(),
                         _ => {}
                     }
                 }
@@ -245,6 +254,7 @@ impl Projector for PiProjection {
                 })
             }
             "compaction_start" => {
+                self.live.lock().compacting.send_replace(true);
                 if v["reason"] == "manual"
                     && let Some(c) = &mut self.live.lock().compact
                     && let Some(tx) = c.admission.take()
@@ -257,6 +267,7 @@ impl Projector for PiProjection {
                 })
             }
             "compaction_end" => {
+                self.live.lock().compacting.send_replace(false);
                 let reason = text(v, "errorMessage");
                 let outcome = if v["aborted"] == true {
                     CompactionResult::Aborted

@@ -196,6 +196,49 @@ impl AwaitingReply<'_> {
             Err(_) => Err(NativeError::new(format!("timed out waiting for {method}"))),
         }
     }
+    /// Like `wait`, but while `busy` holds the runtime is doing other work first:
+    /// that time counts against `busy_budget` instead.
+    #[cfg(feature = "sdk")]
+    pub(super) async fn wait_while(
+        mut self,
+        method: &str,
+        budget: Duration,
+        busy: watch::Receiver<bool>,
+        busy_budget: Duration,
+    ) -> Reply {
+        match pausing_timeout(&mut self.rx, budget, busy, busy_budget).await {
+            Ok(Ok(reply)) => reply,
+            Ok(Err(_)) => Err(NativeError::exited("runtime disconnected")),
+            Err(_) => Err(NativeError::new(format!("timed out waiting for {method}"))),
+        }
+    }
+}
+#[cfg(feature = "sdk")]
+async fn pausing_timeout<F: Future + Unpin>(
+    mut work: F,
+    mut budget: Duration,
+    mut busy: watch::Receiver<bool>,
+    mut busy_budget: Duration,
+) -> std::result::Result<F::Output, tokio::time::error::Elapsed> {
+    loop {
+        let left = if *busy.borrow_and_update() {
+            &mut busy_budget
+        } else {
+            &mut budget
+        };
+        let since = tokio::time::Instant::now();
+        let both = async {
+            tokio::select! {
+                biased;
+                done = &mut work => Some(done),
+                Ok(()) = busy.changed() => None,
+            }
+        };
+        if let Some(done) = timeout(*left, both).await? {
+            return Ok(done);
+        }
+        *left = left.saturating_sub(since.elapsed());
+    }
 }
 impl Drop for AwaitingReply<'_> {
     fn drop(&mut self) {
@@ -1214,5 +1257,47 @@ mod tests {
                 "{codec:?}: {result:?}"
             );
         }
+    }
+}
+
+#[cfg(all(test, feature = "sdk"))]
+mod deadline_tests {
+    use super::*;
+    use tokio::time::sleep;
+    const SECOND: Duration = Duration::from_secs(1);
+
+    /// Whether work of `takes` seconds ends within a budget of 30 seconds, or
+    /// 600 while busy, when the runtime is busy during the given seconds.
+    async fn answered(takes: u32, busy: &[(u32, u32)]) -> bool {
+        let (tx, rx) = watch::channel(false);
+        let mut edges = busy.to_vec();
+        edges.reverse();
+        let script = async move {
+            let mut now = 0;
+            while let Some((from, to)) = edges.pop() {
+                sleep(SECOND * (from - now)).await;
+                tx.send_replace(true);
+                sleep(SECOND * (to - from)).await;
+                tx.send_replace(false);
+                now = to;
+            }
+        };
+        let work = Box::pin(sleep(SECOND * takes));
+        tokio::join!(pausing_timeout(work, SECOND * 30, rx, SECOND * 600), script)
+            .0
+            .is_ok()
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_reply_deadline_stands_still_while_the_runtime_is_busy() {
+        assert!(answered(29, &[]).await);
+        assert!(!answered(31, &[]).await);
+        assert!(answered(320, &[(1, 300)]).await);
+        assert!(!answered(340, &[(1, 300)]).await, "the first second counts");
+        assert!(!answered(900, &[(1, 700)]).await, "busy time is bounded");
+        assert!(
+            !answered(800, &[(1, 400), (402, 700)]).await,
+            "busy periods share one budget"
+        );
     }
 }

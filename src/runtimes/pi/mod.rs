@@ -14,6 +14,9 @@ pub(crate) use setup::{environment, probe, settings, stable};
 mod launch;
 pub use launch::{agent_dir, session_dir};
 pub use projection::*;
+const REPLY: Duration = Duration::from_secs(30);
+/// Pi answers a prompt only after the compaction it needs first, a model call.
+const COMPACTION: Duration = Duration::from_secs(600);
 fn model_id(v: &Value) -> Option<String> {
     Some(format!("{}/{}", v["provider"].as_str()?, v["id"].as_str()?))
 }
@@ -35,7 +38,7 @@ pub(super) async fn connect(
     let running = projector.live.clone();
     let admission = running.clone();
     options.filter = Some(Arc::new(move |wire, p| {
-        if p.method == "agent_start" {
+        if matches!(p.method.as_str(), "agent_start" | "compaction_start") {
             let mut live = admission.lock();
             if live.abort {
                 send_abort(wire, &live);
@@ -294,7 +297,7 @@ impl SessionAdapter for Driver {
                         "Pi has not yet started manual compaction",
                     ));
                 }
-                if live.native || live.compact.is_some() {
+                if live.native || live.compact.is_some() || *live.compacting.borrow() {
                     send_abort(&self.wire, &live)
                 } else if live.active {
                     live.abort = true
@@ -308,20 +311,28 @@ impl SessionAdapter for Driver {
             }
             _ => return Err(Error::unsupported("control", "unsupported Pi control")),
         };
-        let budget = Duration::from_secs(30);
-        let target = (method == "prompt" || method == "steer").then_some(rid.clone());
-        match self
+        let target = Some(rid.clone());
+        let compacting = self.live.lock().compacting.subscribe();
+        let sent = self
             .wire
-            .request(method, params, true, target, budget)
-            .await
-        {
+            .send_request(method, params, true, target, None)
+            .await;
+        let reply = match sent {
+            Ok(reply) if method == "prompt" => {
+                reply
+                    .wait_while(method, REPLY, compacting, COMPACTION)
+                    .await
+            }
+            Ok(reply) => reply.wait(method, REPLY).await,
+            Err(e) => Err(e),
+        };
+        match reply {
             Ok(_) => Ok(ResponseBody::accepted()),
             Err(e) => {
                 let mut live = self.live.lock();
                 live.input.remove(&rid);
                 if method == "prompt" {
-                    live.active = live.native;
-                    live.abort = false
+                    live.unstarted()
                 }
                 Ok(e.refusal())
             }

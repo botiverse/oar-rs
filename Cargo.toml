@@ -99,7 +99,7 @@ process-wrap = { version = "11.1.0", default-features = false, features = ["toki
 [dev-dependencies]
 which = "8"
 tempfile = "3"
-tokio = { version = "1", features = ["rt-multi-thread", "macros", "fs", "time"] }
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "fs", "time", "test-util"] }
 
 [build-dependencies]
 percent-encoding = { version = "2", optional = true }
