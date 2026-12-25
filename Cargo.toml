@@ -283,6 +283,10 @@ name = "pi_auth"
 required-features = ["sdk"]
 
 [[test]]
+name = "pi_prerun"
+required-features = ["sdk"]
+
+[[test]]
 name = "pi_replay"
 required-features = ["sdk"]
 
