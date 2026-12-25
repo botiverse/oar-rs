@@ -17,12 +17,14 @@ mod content;
 mod launch;
 mod projection;
 mod readback;
+mod refresh;
 mod usage;
 pub(crate) use launch::claude_env;
 pub use launch::mcp_config;
 use projection::Active;
 pub use projection::{ProjectionCommand, StreamProjection};
 pub use readback::context_breakdown;
+pub(crate) use refresh::ClaudeQuery;
 fn payload(answer: &Value) -> &Value {
     &answer["response"]["response"]
 }

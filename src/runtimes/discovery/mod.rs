@@ -151,7 +151,7 @@ pub(crate) async fn muse_client(
     muse::initialize(&w, name, json!({"experimentalApi":true})).await?;
     Ok(w)
 }
-pub(crate) fn claude_client(ins: &Installation, o: &SessionOptions) -> Result<Arc<Wire>> {
+pub(crate) fn claude_client(ins: &Installation, o: &SessionOptions) -> Result<stream::ClaudeQuery> {
     let mut launch = Launch::new(ins.command()?).with_options(o).args([
         "-p",
         "--input-format",
@@ -166,6 +166,6 @@ pub(crate) fn claude_client(ins: &Installation, o: &SessionOptions) -> Result<Ar
         r#"{"mcpServers":{}}"#,
     ]);
     launch.env = stream::claude_env(o);
-    Wire::open(launch, WireOptions::new(Codec::Stream))
+    stream::ClaudeQuery::open(launch)
 }
 pub(crate) use profiles::default_state;
