@@ -1,11 +1,10 @@
 #![allow(dead_code)]
 use oar::*;
-use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
+mod node_executable;
 pub fn executable(dir: &Path, name: &str, body: &str) -> PathBuf {
     let file = dir.join(name);
-    std::fs::write(&file, format!("#!/bin/sh\nset -eu\n{body}\n")).unwrap();
-    std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o700)).unwrap();
+    node_executable::script(&file, &format!("#!/bin/sh\nset -eu\n{body}\n"));
     file
 }
 pub fn fixture(dir: &Path, name: &str, args: &str, version: &str) -> Installation {

@@ -364,7 +364,13 @@ async fn shutdown_cancels_launch_and_queue_then_reopens_admission() {
     })
     .await
     .unwrap();
-    assert!(matches!(first, Err(Error::Cancelled)) && matches!(pending, Err(Error::Cancelled)));
+    assert!(
+        matches!(
+            (&first, &pending),
+            (Err(Error::Cancelled), Err(Error::Cancelled))
+        ),
+        "{first:?} {pending:?}"
+    );
     assert!(flag.load(Ordering::Acquire));
     assert_eq!(
         events,
