@@ -304,6 +304,7 @@ impl Redactor {
         match &mut error {
             UnknownRuntime(s) | DuplicateRuntime(s) | Unavailable(s) | SessionNotFound(s)
             | Timeout(s) | Invalid(s) | Protocol(s) => clean(s),
+            CleanupUnconfirmed(s) => clean(s),
             ModelConfirmation(details) => {
                 clean(&mut details.requested);
                 if let Some(s) = &mut details.reported {

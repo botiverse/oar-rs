@@ -1,7 +1,7 @@
 use super::*;
 use crate::{
     installation::{env_value, home},
-    process::{Launch, Process},
+    process::{Exit, Launch, Process},
 };
 use reqwest::{Client, Method};
 use std::sync::{LazyLock, Weak};
@@ -208,14 +208,17 @@ impl Lease {
         self.owner.as_ref().map(|(_, c)| c.process.clone())
     }
     pub async fn release(self) -> Result<Option<ResponseBody>> {
+        let exit = self.stop().await?;
+        Ok(exit.map(|e| ResponseBody::Exited {
+            code: e.code,
+            reason: e.reason,
+        }))
+    }
+    pub(super) async fn stop(self) -> Result<Option<Exit>> {
         if let Some((slot, owner)) = self.owner {
             let _guard = slot.lock().await;
             if let Some(owned) = Arc::into_inner(owner) {
-                let e = owned.process.terminate().await?;
-                return Ok(Some(ResponseBody::Exited {
-                    code: e.code,
-                    reason: e.reason,
-                }));
+                return Ok(Some(owned.process.terminate().await?));
             }
         }
         Ok(None)

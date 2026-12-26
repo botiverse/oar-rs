@@ -23,6 +23,8 @@ Set `OAR_KILL_GRACE_MS` in the host environment before starting a runtime. The d
 
 On disposal, idle Claude sessions receive stdin EOF so that `SessionEnd` hooks can finish. On POSIX, active Claude sessions also receive SIGTERM across the runtime's process group. If the host dies, the guardian sends the group SIGTERM and uses the same grace period. Windows uses a Job Object for host exit. After a forced stop, OAR allows up to five more seconds to confirm cleanup.
 
+`dispose()` returns `Ok` once the runtime exited and the descendants seen under it when shutdown began are gone. On Unix, OAR does not track processes that were reparented before then, such as a daemon started by a tool, or detached children of a runtime that exited on its own. They can outlive `Ok`. If OAR cannot read the process table during shutdown or confirm that a known descendant stopped, `dispose()` returns `Error::CleanupUnconfirmed`. The exit reason in the session log says the same. Check for survivors before removing the working directory. `oar run` prints a warning and keeps the exit code of the turn.
+
 ### Change Codex settings between turns
 
 Codex app-server 0.133.0 and later can change the model and reasoning effort on an open thread. Wait for the current turn to end and check the live session before offering this control.
@@ -51,7 +53,9 @@ Set `SessionOptions::approvals` on every open, resume or fork. `Some(ApprovalPol
 | [Codex](../tests/codex_approvals.rs) | `approvalPolicy = "never"` and `danger-full-access` | App-server v2 uses `on-request` with the user reviewer. The sandbox defaults to `workspace-write` and `OAR_CODEX_SANDBOX=read-only` tightens it. Explicit sandbox overrides in `launch_args` still take precedence. |
 | [Muse](../tests/muse_approvals.rs) | `allowAll` | MSP uses `promptUnmatched` or `denyUnmatched` with the `:ask-me` profile. The CLI starts without `--disable-sandbox` and `--trust-workspace`. |
 
-On Codex and Muse, explicit approval policies take precedence over `native_permissions = Some("inherit".into())`. With approvals omitted, `inherit` preserves native permission settings. Operations that the agent can run without approval may still execute. Use a separate sandbox for filesystem or network isolation.
+On Claude Code, Codex and Muse, explicit approval policies take precedence over `native_permissions = Some("inherit".into())`. With approvals omitted, `inherit` preserves native permission settings. Operations that the agent can run without approval may still execute. Use a separate sandbox for filesystem or network isolation.
+
+With `inherit`, Claude Code 2.1.274 and later starts without `--dangerously-skip-permissions` or `--permission-mode`, so `permissions.defaultMode` and the allow and deny rules in its settings apply. Actions that would prompt are declined. A `--permission-mode` in `launch_args` still takes precedence. If the settings select `dontAsk`, Claude also blocks host questions.
 
 In host mode, follow `session.raw_events(Some(&session.start()))` while the turn runs. Waiting only for the turn to finish can leave a tool blocked. Read the native `ToApp` request with `approval_of`, show the action and choices, then call `session.answer_approval` with the **request ID**. The tool call ID may differ. `session.features().approvals` reports whether this control is active.
 
@@ -76,7 +80,7 @@ For a live session, `experimental_codex_native(&session)` returns a channel on t
 
 - `Error::ModelConfirmation` keeps the requested and reported model IDs and any catalog selector IDs. An absent catalog and an empty catalog have different meanings.
 - `Error::ResumeCwd` includes the session ID, the requested and saved directories, and a `ResumeCwdReason`. `Error::RuntimeFailure` can include a code, credential problem, HTTP status and redacted native evidence.
-- An interrupted transport rejects pending controls with `RejectionCode::RuntimeExited`. If `dispose()` returns an error, callers can retry it. Concurrent callers share one attempt.
+- An interrupted transport rejects pending controls with `RejectionCode::RuntimeExited`. If `dispose()` returns an error, callers can retry it. Concurrent callers share one attempt. `Error::CleanupUnconfirmed` is final: the runtime has exited and later calls return the same error.
 - Login hosts with a separate UI can override `ProviderLoginInteraction::prompt_with_signal`. Its token is cancelled when the prompt finishes or is dismissed. Synchronous cancellation inside `on_event` takes priority over an interaction error.
 
 ## Text clients

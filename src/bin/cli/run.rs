@@ -170,7 +170,7 @@ async fn opened(
         Ok::<_, Error>((result, disposed, code))
     };
     let (_, _, (result, disposed, signal)) = tokio::try_join!(trace, display, request)?;
-    disposed?;
+    confirmed(disposed)?;
     if matches!(result, Err(Error::Cancelled))
         && let Some(code) = signal
     {
@@ -205,6 +205,17 @@ async fn opened(
         }
     }
 }
+/// The runtime has exited and the turn's outcome stands, so a possible survivor
+/// is a warning here, not a failed run.
+fn confirmed(disposed: Result<()>) -> Result<()> {
+    match disposed {
+        Err(e @ Error::CleanupUnconfirmed(_)) => {
+            eprintln!("warning: {e}");
+            Ok(())
+        }
+        other => other,
+    }
+}
 pub(super) async fn turn(runtime: &Runtime, args: Run) -> Result<u8> {
     let id = &runtime.id;
     let o = options(&args)?;
@@ -226,6 +237,10 @@ pub(super) async fn turn(runtime: &Runtime, args: Run) -> Result<u8> {
     let open = Box::pin(runtime.session(&ins, o.clone()));
     let session = tokio::select! {r=open=>match r{Ok(s)=>s,Err(err)=>{eprintln!("{id} session did not open: {err}");return Ok(1)}},Some(code)=rx.recv()=>return Ok(code)};
     let result = Box::pin(opened(&session, &args, &o, &mut rx)).await;
-    let closed = session.dispose().await;
+    // `opened` already warned if it got as far as disposing the session.
+    let closed = match session.dispose().await {
+        Err(Error::CleanupUnconfirmed(_)) if result.is_ok() => Ok(()),
+        closed => closed,
+    };
     result.and_then(|code| closed.map(|_| code))
 }

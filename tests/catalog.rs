@@ -97,6 +97,22 @@ fn declarations_match_rust_adapter_limits_at_every_version() {
             assert_eq!(&cap.refused_session_options[option], message);
         }
     }
+    let claude = &catalog().runtimes["claude"];
+    // Older releases exit on --permission-prompts, so they must refuse up front.
+    for (version, refused) in [
+        (None, true),
+        (Some("2.1.273"), true),
+        (Some("2.1.274"), false),
+        (Some("2.1.326"), false),
+    ] {
+        let cap = claude.capabilities_for(version);
+        assert_eq!(
+            cap.refused_session_options
+                .contains_key("nativePermissions"),
+            refused,
+            "{version:?}"
+        );
+    }
 }
 #[test]
 fn brand_icons_match_vendored_sources() {

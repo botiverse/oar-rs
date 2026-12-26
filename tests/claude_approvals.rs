@@ -450,3 +450,49 @@ async fn unverified_versions_and_managed_flag_overrides_fail_before_spawn() {
     }
     assert!(!peer.dir.path().join("wire.jsonl").exists());
 }
+
+#[tokio::test]
+async fn inherited_permissions_omit_managed_flags_unless_a_policy_or_mode_is_explicit() {
+    let peer = Peer::new();
+    let policy = Some(ApprovalPolicy::Host);
+    for (approvals, questions, flags, mode) in [
+        (None, false, vec![], None),
+        (None, true, vec![], None),
+        (None, false, vec!["--permission-mode", "plan"], Some("plan")),
+        (policy, false, vec![], Some("default")),
+    ] {
+        let mut opts = SessionOptions::new(peer.dir.path()).env("SCENARIO", "{}");
+        opts.native_permissions = Some("inherit".into());
+        opts.approvals = approvals;
+        opts.user_questions = questions.then(|| "host".into());
+        opts.launch_args = flags.into_iter().map(Into::into).collect();
+        let s = timeout(LIMIT, claude_runtime().session(&peer.ins, opts))
+            .await
+            .unwrap()
+            .unwrap();
+        s.dispose().await.unwrap();
+        let args = peer
+            .log()
+            .into_iter()
+            .rfind(|m| m["args"].is_array())
+            .unwrap()["args"]
+            .take();
+        let args: Vec<String> = serde_json::from_value(args).unwrap();
+        let value = |flag: &str| {
+            let index = args.iter().position(|arg| arg == flag)?;
+            Some(args[index + 1].as_str())
+        };
+        let host = approvals.is_some() || questions;
+        assert_eq!(value("--permission-mode"), mode, "{args:?}");
+        assert_eq!(value("--permission-prompts"), (!host).then_some("none"));
+        assert_eq!(value("--permission-prompt-tool"), host.then_some("stdio"));
+        assert!(!args.iter().any(|a| a == "--dangerously-skip-permissions"));
+    }
+    let mut opts = SessionOptions::new(peer.dir.path());
+    opts.native_permissions = Some("inherit".into());
+    opts.launch_args = vec!["--dangerously-skip-permissions".into()];
+    let result = claude_runtime().session(&peer.ins, opts).await;
+    assert!(
+        matches!(&result, Err(Error::UnsupportedOption { option, .. }) if option == "launchArgs")
+    );
+}

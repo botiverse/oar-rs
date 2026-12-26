@@ -71,6 +71,9 @@ pub enum Error {
     Rejected { code: RejectionCode, reason: String },
     #[error("timed out waiting for {0}")]
     Timeout(String),
+    /// The runtime exited, but descendants seen before shutdown may still run.
+    #[error("process cleanup unconfirmed: {0}")]
+    CleanupUnconfirmed(String),
     #[error("operation cancelled")]
     Cancelled,
     #[error("invalid request: {0}")]

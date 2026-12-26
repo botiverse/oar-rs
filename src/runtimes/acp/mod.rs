@@ -682,7 +682,7 @@ impl Driver {
         // A native cancel may sever the parent chain. Only remember identities
         // here. They belong to whole-session teardown, not this turn's cleanup.
         if observe {
-            self.wire.capture_descendants().await;
+            self.wire.observe_descendants().await;
         }
         {
             let mut state = self.active.lock();

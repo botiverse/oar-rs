@@ -453,3 +453,84 @@ async fn claude_permission_callback_controls_a_real_tool_in_a_temporary_home() {
         );
     }
 }
+
+#[tokio::test]
+#[ignore = "set OAR_TEST_CLAUDE_BIN to Claude Code >= 2.1.274"]
+async fn claude_inherits_the_permission_mode_and_rules_in_a_temporary_home() {
+    use std::time::Duration;
+    use tokio::time::timeout;
+    for (settings, mode, written) in [
+        (json!({}), "default", false),
+        (
+            // Plan mode asks a classifier about Bash. The local provider has none.
+            json!({"permissions":{"defaultMode":"plan"},"useAutoModeDuringPlan":false}),
+            "plan",
+            false,
+        ),
+        (
+            json!({"permissions":{"defaultMode":"acceptEdits"}}),
+            "acceptEdits",
+            true,
+        ),
+        (json!({"permissions":{"allow":["Bash"]}}), "default", true),
+        (
+            json!({"permissions":{"defaultMode":"acceptEdits","deny":["Bash(printf:*)"]}}),
+            "acceptEdits",
+            false,
+        ),
+    ] {
+        let home = tempfile::tempdir().unwrap();
+        let dir = home.path().canonicalize().unwrap();
+        std::fs::create_dir(dir.join(".claude")).unwrap();
+        std::fs::write(dir.join(".claude/settings.json"), settings.to_string()).unwrap();
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let base = format!("http://{}", listener.local_addr().unwrap());
+        let calls = Calls::default();
+        let app = Router::new()
+            .route("/v1/messages", post(generate))
+            .with_state(calls.clone());
+        let server = tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+        let mut opts = native::isolated_options(&claude_command(&dir, &base)).model("sonnet");
+        opts.native_permissions = Some("inherit".into());
+        let session = timeout(Duration::from_secs(40), claude_runtime().open(opts))
+            .await
+            .unwrap()
+            .unwrap();
+        let prompt = session.prompt("oar-claude-marker-approval").await.unwrap();
+        prompt.ensure_accepted().unwrap();
+        let turn = timeout(
+            Duration::from_secs(40),
+            session.await_turn_end(prompt.request.seq, None),
+        )
+        .await;
+        session.dispose().await.unwrap();
+        server.abort();
+        assert_eq!(
+            turn.unwrap().unwrap(),
+            TurnEnd::Outcome(TurnOutcome::completed())
+        );
+        let native = session
+            .records()
+            .iter()
+            .find_map(|r| match &r.record {
+                Record::Frame { body } if body.ty == "system/init" => {
+                    Some(body.native["permissionMode"].clone())
+                }
+                _ => None,
+            })
+            .unwrap();
+        assert_eq!(native, mode, "{settings}");
+        assert!(
+            calls
+                .lock()
+                .unwrap()
+                .iter()
+                .any(|body| body["messages"].to_string().contains("tool_result"))
+        );
+        assert_eq!(
+            dir.join("oar-approved-marker").exists(),
+            written,
+            "{settings}"
+        );
+    }
+}

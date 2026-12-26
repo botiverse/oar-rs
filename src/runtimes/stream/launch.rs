@@ -183,7 +183,7 @@ fn claude_options(o: &SessionOptions, p: &mut Prepared) -> Result<()> {
             "dontAsk"
         };
         args.extend(["--permission-mode".into(), mode.into()]);
-    } else if mode {
+    } else if mode || o.native_permissions.is_some() {
         if o.launch_args
             .iter()
             .any(|a| a == "--dangerously-skip-permissions")

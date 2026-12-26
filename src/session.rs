@@ -201,6 +201,7 @@ pub trait SessionAdapter: std::any::Any + Send + Sync + 'static {
     /// Stop owned work. Return a release or exit response unless the driver
     /// already called SessionKernel::process_exited. An error or a rejected
     /// response fails this attempt and allows a subsequent dispose to retry.
+    /// Return Error::CleanupUnconfirmed if owned processes may have survived.
     async fn close(&self) -> Result<Option<ResponseBody>> {
         Ok(Some(ResponseBody::Exited {
             code: Some(0),
@@ -286,7 +287,9 @@ impl HeldInput for QueuedInput {
         self.input.input_id.as_deref()
     }
 }
-type Completion = watch::Receiver<Option<std::result::Result<(), String>>>;
+// Waiters share one attempt. Each rebuilds the error, which is not Clone.
+type Failure = (fn(String) -> Error, String);
+type Completion = watch::Receiver<Option<std::result::Result<(), Failure>>>;
 struct Inner {
     kernel: SessionKernel,
     driver: Arc<dyn SessionAdapter>,
@@ -911,6 +914,19 @@ impl Session {
             reject("error", "question write interrupted")
         })
     }
+    /// Stop the runtime and end the session. Concurrent callers share one
+    /// attempt. After an error, another call starts a new one.
+    ///
+    /// `Ok` means the runtime process exited and no descendant seen under it
+    /// when shutdown began is left. On Unix, a process that was reparented
+    /// before then is not tracked, nor are detached children of a runtime that
+    /// exited on its own. They can outlive `Ok` and keep using the working
+    /// directory. On Windows the Job Object also stops detached descendants.
+    /// A shared or remote service keeps running after its session disconnects.
+    ///
+    /// [`Error::CleanupUnconfirmed`] means the runtime exited but some of those
+    /// descendants may still run. Every later call returns it again. Check for
+    /// survivors before releasing a directory they may use.
     pub async fn dispose(&self) -> Result<()> {
         let mut rx = {
             let mut slot = self.0.dispose.lock();
@@ -918,10 +934,15 @@ impl Session {
                 let (tx, rx) = watch::channel(None);
                 let session = self.clone();
                 tokio::spawn(async move {
-                    let result = session
-                        .close()
-                        .await
-                        .map_err(|e| session.0.kernel.redactor().text(&e.to_string()));
+                    let result = session.close().await.map_err(|e| -> Failure {
+                        let redactor = session.0.kernel.redactor();
+                        match e {
+                            Error::CleanupUnconfirmed(reason) => {
+                                (Error::CleanupUnconfirmed, redactor.text(&reason))
+                            }
+                            e => (Error::Protocol, redactor.text(&e.to_string())),
+                        }
+                    });
                     if result.is_err() {
                         // Existing waiters keep this receiver. New callers can retry.
                         session.0.dispose.lock().take();
@@ -938,8 +959,8 @@ impl Session {
             .map_err(|_| Error::protocol("disposal stopped without an outcome"))?
             .clone();
         result
-            .unwrap_or_else(|| Err("disposal stopped".into()))
-            .map_err(Error::protocol)
+            .unwrap_or_else(|| Err((Error::Protocol, "disposal stopped".into())))
+            .map_err(|(kind, reason)| kind(reason))
     }
     async fn close(&self) -> Result<()> {
         let k = &self.0.kernel;

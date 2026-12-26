@@ -39,6 +39,13 @@ impl Identities {
             }
         }
     }
+    fn record(&mut self, root: u32, table: super::Reading, closing: bool) {
+        match table {
+            Ok(table) => self.remember(root, &table),
+            Err(reason) if closing => self.failure = Some(reason),
+            Err(_) => {}
+        }
+    }
     fn targets(&self, root: u32, table: &Table) -> HashSet<u32> {
         let mut owned = HashSet::new();
         for (&pid, entry) in &self.descendants {
@@ -62,16 +69,23 @@ async fn within_budget() -> std::result::Result<Table, String> {
 }
 
 impl Family {
+    /// Sample at shutdown. A failure leaves cleanup unconfirmed.
     pub async fn capture(&self, root: u32) {
         if self.saved.lock().finished {
             return;
         }
         let table = within_budget().await;
-        let mut saved = self.saved.lock();
-        match table {
-            Ok(table) => saved.remember(root, &table),
-            Err(reason) => saved.failure = Some(reason),
+        self.saved.lock().record(root, table, true);
+    }
+    /// Sample while the session goes on. Shutdown samples again, so a failure
+    /// here says nothing about the final cleanup.
+    #[cfg(feature = "sdk")]
+    pub async fn observe(&self, root: u32) {
+        if self.saved.lock().finished {
+            return;
         }
+        let table = within_budget().await;
+        self.saved.lock().record(root, table, false);
     }
     pub async fn finish(&self, root: u32) -> std::result::Result<(), String> {
         let mut saved = {
@@ -111,11 +125,26 @@ impl Family {
         }
         saved.failure.take().map_or(Ok(()), Err)
     }
+    #[cfg(all(test, feature = "sdk"))]
+    pub fn fail(&self, reason: &str) {
+        self.saved.lock().failure = Some(reason.into())
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[tokio::test]
+    async fn only_a_failed_shutdown_sample_leaves_cleanup_unconfirmed() {
+        let root = u32::MAX - 8;
+        for closing in [false, true] {
+            let family = Family::default();
+            let failed = Err("process table unavailable".to_string());
+            family.saved.lock().record(root, failed, closing);
+            family.saved.lock().record(root, Ok(Table::default()), true);
+            assert_eq!(family.finish(root).await.is_err(), closing);
+        }
+    }
     #[test]
     fn reparenting_preserves_identity_but_pid_reuse_and_unowned_roots_do_not() {
         let mut state = Identities::default();

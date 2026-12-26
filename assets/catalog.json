@@ -1590,8 +1590,7 @@
         "endTurnProcessesOnAbort": "OAR has not verified reading and ending one aborted Claude turn's processes while its session stays usable",
         "nativeMemoryDefault": "Claude Code has no configuration layer below user settings for a soft native-memory default",
         "sessionLogUpload": "This adapter has no verified switch to stop vendor session-log upload",
-        "maxTokens": "This adapter has no verified per-session output token limit",
-        "nativePermissions": "This adapter has no verified per-session switch to inherit native permission and sandbox settings"
+        "maxTokens": "This adapter has no verified per-session output token limit"
       },
       "resumedSessionOptions": {
         "systemPrompt": {
@@ -1633,10 +1632,10 @@
           "nativeMemoryDefault": "Claude Code has no configuration layer below user settings for a soft native-memory default",
           "sessionLogUpload": "This adapter has no verified switch to stop vendor session-log upload",
           "maxTokens": "This adapter has no verified per-session output token limit",
-          "nativePermissions": "This adapter has no verified per-session switch to inherit native permission and sandbox settings",
           "modelRequests": "Claude model request capture needs a verified installation of 2.1.274 or later",
           "userQuestions": "Claude user questions need a verified installation of 2.1.274 or later",
-          "approvals": "Claude host approvals need a verified installation of 2.1.274 or later"
+          "approvals": "Claude host approvals need a verified installation of 2.1.274 or later",
+          "nativePermissions": "Claude native permission inheritance needs a verified installation of 2.1.274 or later"
         },
         "steer": true,
         "images": true,
@@ -1665,8 +1664,7 @@
               "endTurnProcessesOnAbort": "OAR has not verified reading and ending one aborted Claude turn's processes while its session stays usable",
               "nativeMemoryDefault": "Claude Code has no configuration layer below user settings for a soft native-memory default",
               "sessionLogUpload": "This adapter has no verified switch to stop vendor session-log upload",
-              "maxTokens": "This adapter has no verified per-session output token limit",
-              "nativePermissions": "This adapter has no verified per-session switch to inherit native permission and sandbox settings"
+              "maxTokens": "This adapter has no verified per-session output token limit"
             },
             "steer": true,
             "images": true,
@@ -1698,8 +1696,7 @@
               "endTurnProcessesOnAbort": "OAR has not verified reading and ending one aborted Claude turn's processes while its session stays usable",
               "nativeMemoryDefault": "Claude Code has no configuration layer below user settings for a soft native-memory default",
               "sessionLogUpload": "This adapter has no verified switch to stop vendor session-log upload",
-              "maxTokens": "This adapter has no verified per-session output token limit",
-              "nativePermissions": "This adapter has no verified per-session switch to inherit native permission and sandbox settings"
+              "maxTokens": "This adapter has no verified per-session output token limit"
             },
             "steer": true,
             "images": true,
@@ -1733,8 +1730,7 @@
               "endTurnProcessesOnAbort": "OAR has not verified reading and ending one aborted Claude turn's processes while its session stays usable",
               "nativeMemoryDefault": "Claude Code has no configuration layer below user settings for a soft native-memory default",
               "sessionLogUpload": "This adapter has no verified switch to stop vendor session-log upload",
-              "maxTokens": "This adapter has no verified per-session output token limit",
-              "nativePermissions": "This adapter has no verified per-session switch to inherit native permission and sandbox settings"
+              "maxTokens": "This adapter has no verified per-session output token limit"
             },
             "steer": true,
             "images": true,
@@ -1773,8 +1769,7 @@
               "endTurnProcessesOnAbort": "OAR has not verified reading and ending one aborted Claude turn's processes while its session stays usable",
               "nativeMemoryDefault": "Claude Code has no configuration layer below user settings for a soft native-memory default",
               "sessionLogUpload": "This adapter has no verified switch to stop vendor session-log upload",
-              "maxTokens": "This adapter has no verified per-session output token limit",
-              "nativePermissions": "This adapter has no verified per-session switch to inherit native permission and sandbox settings"
+              "maxTokens": "This adapter has no verified per-session output token limit"
             },
             "steer": true,
             "images": true,

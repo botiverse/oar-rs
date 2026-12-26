@@ -209,6 +209,7 @@ impl Tracker {
 struct Driver {
     tracker: Arc<Tracker>,
     lease: Mutex<Option<Lease>>,
+    exit: Mutex<Option<crate::process::Exit>>,
     cwd: PathBuf,
     model: Option<String>,
     submit: tokio::sync::Mutex<()>,
@@ -284,7 +285,13 @@ impl SessionAdapter for Driver {
         t.stop.cancel();
         let lease = self.lease.lock().take();
         if let Some(lease) = lease {
-            return lease.release().await;
+            *self.exit.lock() = lease.stop().await?;
+        }
+        // Kept for later attempts, which have no lease left to stop.
+        let exit = self.exit.lock().clone();
+        if let Some(exit) = exit {
+            t.k.process_exited(exit.code, exit.reason.clone());
+            exit.confirm_cleanup()?;
         }
         Ok(None)
     }
@@ -386,6 +393,7 @@ pub async fn open_in(
     let driver = Driver {
         tracker,
         lease: Mutex::new(Some(lease)),
+        exit: Mutex::default(),
         cwd: o.cwd,
         model: o.model,
         submit: Default::default(),

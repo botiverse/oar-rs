@@ -76,6 +76,14 @@ for (const [id,effort] of Object.entries({
     declaration.refusedSessionOptions={...declaration.refusedSessionOptions,effort};
   }
 }
+// The Rust adapter omits Claude's permission flags to inherit native settings.
+// Older releases exit on the --permission-prompts flag this needs.
+const {claude}=catalog;
+for (const declaration of [claude,claude.capabilities,...claude.versions.map(v=>v.capabilities)]) {
+  delete declaration.refusedSessionOptions.nativePermissions;
+}
+claude.capabilities.refusedSessionOptions.nativePermissions=
+  'Claude native permission inheritance needs a verified installation of 2.1.274 or later';
 write('catalog',{version,defaults,community:community.map(r=>r.id),runtimes:catalog});
 write('runtime-brands',brands);
 write('forms',configForms);

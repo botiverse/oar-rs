@@ -15,6 +15,8 @@
 
 关闭空闲的 Claude 会话时，OAR 会关闭标准输入，让 `SessionEnd` 钩子跑完。在 POSIX 系统上，关闭仍在执行任务的 Claude 会话时，OAR 还会向运行时所在进程组发送 SIGTERM。若宿主意外退出，守护进程也会向该进程组发送 SIGTERM 并遵循相同的等待上限。Windows 通过 Job Object 在宿主退出时清理进程。强制停止后，OAR 最多再等 5 秒确认清理结果。
 
+运行时已退出，且关闭开始时查到的子孙进程都已结束，`dispose()` 才返回 `Ok`。在 Unix 上，OAR 不跟踪此前已脱离父进程的进程（例如工具启动的守护进程），也不跟踪运行时自行退出后留下的脱离进程，它们可能在返回 `Ok` 后继续运行。如果关闭时读取不到进程表，或无法确认已知的子孙进程是否结束，`dispose()` 返回 `Error::CleanupUnconfirmed`，会话记录中的退出原因也会注明。删除工作目录前请检查残留进程。`oar run` 遇到这种情况只打印警告，退出码仍以回合结果为准。
+
 ## 在回合之间切换 Codex 设置
 
 Codex app-server 0.133.0 及以上版本支持在同一会话中切换模型和推理强度。等当前回合结束后，用 `session.features().configure` 检查当前版本是否支持。
@@ -43,7 +45,9 @@ if session.features().configure {
 | [Codex](../tests/codex_approvals.rs) | `approvalPolicy = "never"` 和 `danger-full-access` | app-server v2 启用 `on-request` 和用户审核。默认使用 `workspace-write`，可通过 `OAR_CODEX_SANDBOX=read-only` 收紧权限。`launch_args` 中显式指定的沙箱参数仍然优先 |
 | [Muse](../tests/muse_approvals.rs) | `allowAll` | MSP 分别启用 `promptUnmatched` 和 `denyUnmatched`，均使用 `:ask-me` 人工审核配置，启动时不带 `--disable-sandbox` 和 `--trust-workspace` |
 
-Codex 和 Muse 的显式审批策略优先于 `native_permissions = Some("inherit".into())`。省略审批策略时，`inherit` 会保留厂商的权限设置。工具无需审批的操作仍可执行。需要隔离文件系统或网络时，请使用独立沙箱。
+Claude Code、Codex 和 Muse 的显式审批策略优先于 `native_permissions = Some("inherit".into())`。省略审批策略时，`inherit` 会保留厂商的权限设置。工具无需审批的操作仍可执行。需要隔离文件系统或网络时，请使用独立沙箱。
+
+Claude Code 2.1.274 及以上版本支持 `inherit`。使用时，启动参数不含 `--dangerously-skip-permissions` 和 `--permission-mode`，由其设置中的 `permissions.defaultMode` 以及 allow、deny 规则决定权限。需要询问的操作会被拒绝。`launch_args` 中显式指定的 `--permission-mode` 仍然优先。若设置选用 `dontAsk`，Claude 也会阻止宿主问答。
 
 宿主模式下，使用 `session.raw_events(Some(&session.start()))` 持续读取记录。只等待回合结束可能导致工具一直等待审批。把发往 `ToApp` 的原生请求类型和内容交给 `approval_of`，展示动作及原生选项，再用**请求 ID** 调用 `session.answer_approval`。工具调用 ID 可能与请求 ID 不同。可通过 `session.features().approvals` 确认是否启用了宿主审批。
 
@@ -68,7 +72,7 @@ Codex 和 Muse 的显式审批策略优先于 `native_permissions = Some("inheri
 
 - `Error::ModelConfirmation` 提供请求与实际报告的模型标识，以及可用的目录候选标识。未读取目录和目录为空可以区分。
 - `Error::ResumeCwd` 提供会话标识、请求目录、已保存目录和具体原因。`Error::RuntimeFailure` 可附带错误码、凭据问题、HTTP 状态及脱敏后的厂商诊断。
-- 运行时退出时，等待中的控制请求会收到 `RejectionCode::RuntimeExited`。若 `dispose()` 返回错误，可以再次调用。并发调用会共享同一次关闭结果。
+- 运行时退出时，等待中的控制请求会收到 `RejectionCode::RuntimeExited`。若 `dispose()` 返回错误，可以再次调用。并发调用会共享同一次关闭结果。`Error::CleanupUnconfirmed` 不会因重试而改变：运行时已经退出，再次调用仍返回同一错误。
 - 登录界面可实现 `ProviderLoginInteraction::prompt_with_signal`。输入结束或提示框被关闭时，SDK 会取消本次提示的令牌。`on_event` 同步取消并报错时，登录结果优先返回 `Cancelled`。
 
 ## 纯文本客户端

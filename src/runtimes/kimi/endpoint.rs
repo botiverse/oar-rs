@@ -14,6 +14,8 @@ pub(crate) struct Web {
     pub process: Arc<Process>,
     pub endpoint: Endpoint,
     pub lines: UnboundedReceiver<Message>,
+    // Ends with the process: `finish` moves both into a task of its own.
+    _turn: RefreshTurn,
 }
 #[derive(Debug)]
 pub(crate) struct Refusal {
@@ -242,6 +244,12 @@ impl Endpoint {
 }
 impl Web {
     pub async fn start(ins: &Installation, o: &SessionOptions, kap: bool) -> Result<Option<Self>> {
+        // Sessions do not wait for a query, so only queries take a turn.
+        let turn = if kap {
+            RefreshTurn::none()
+        } else {
+            refresh_turn(&code_home(&o.env)?, &o.env).await
+        };
         let mut launch = Launch::new(ins.command()?).args(["web"]).with_options(o);
         launch.redactor.remember_runtime("kimi", &o.env);
         if kap {
@@ -355,6 +363,7 @@ impl Web {
                     process,
                     endpoint,
                     lines,
+                    _turn: turn,
                 }))
             })
             .await

@@ -110,6 +110,10 @@ impl Sink {
         self.drain(state);
     }
 
+    pub(super) fn bound(&self) -> bool {
+        self.0.lock().kernel.is_some()
+    }
+
     pub(super) fn publish(&self, entry: Ingress) {
         let mut state = self.0.lock();
         if !state.exited {
@@ -579,6 +583,7 @@ mod tests {
             wire.sink.publish(Ingress::Exit(process::Exit {
                 code: Some(0),
                 reason: None,
+                cleanup: None,
             }));
             assert!(rx.try_recv().is_err());
             if sent {
@@ -822,6 +827,7 @@ mod tests {
         sink.publish(Ingress::Exit(process::Exit {
             code: Some(0),
             reason: None,
+            cleanup: None,
         }));
         sink.publish(packet("closed"));
         let records = k.records();

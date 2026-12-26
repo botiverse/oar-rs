@@ -219,6 +219,18 @@ impl Drop for OwnedGroup {
 pub(crate) struct Exit {
     pub code: Option<i32>,
     pub reason: Option<String>,
+    /// Why known descendants may have survived. The reason repeats it for the log.
+    #[cfg(feature = "sdk")]
+    pub cleanup: Option<String>,
+}
+#[cfg(feature = "sdk")]
+impl Exit {
+    pub fn confirm_cleanup(&self) -> Result<()> {
+        match &self.cleanup {
+            Some(reason) => Err(Error::CleanupUnconfirmed(reason.clone())),
+            None => Ok(()),
+        }
+    }
 }
 pub(crate) enum Message {
     Line(String),
@@ -409,16 +421,24 @@ impl Process {
                 errors.lock().report(&redactor)
             });
             #[cfg(unix)]
-            let reason = match family.finish(pid).await {
-                Ok(()) => reason,
-                Err(e) => {
-                    let suffix = format!("process cleanup unconfirmed: {e}");
+            let cleanup = family.finish(pid).await.err();
+            #[cfg(not(unix))]
+            let cleanup: Option<String> = None;
+            let reason = match &cleanup {
+                None => reason,
+                Some(e) => {
+                    let suffix = Error::CleanupUnconfirmed(e.clone()).to_string();
                     Some(reason.map_or_else(|| suffix.clone(), |msg| format!("{msg}. {suffix}")))
                 }
             };
             #[cfg(unix)]
             guardian.release().await;
-            let result = Exit { code, reason };
+            let result = Exit {
+                code,
+                reason,
+                #[cfg(feature = "sdk")]
+                cleanup,
+            };
             let _ = send.send(Message::Exit(result.clone()));
             done.send_replace(Some(result));
         });
@@ -466,6 +486,14 @@ impl Process {
             self.family.capture(self.pid).await;
         }
     }
+    /// Remember descendants before a native cancel can reparent them.
+    #[cfg(feature = "sdk")]
+    pub async fn observe_descendants(&self) {
+        #[cfg(unix)]
+        if !self.exited() {
+            self.family.observe(self.pid).await;
+        }
+    }
     pub async fn terminate(&self) -> Result<Exit> {
         self.shutdown(true).await
     }
@@ -508,6 +536,10 @@ impl Process {
                 tokio::time::sleep(Duration::from_secs(5)).await;
             } => Err(Error::timeout("child termination")),
         }
+    }
+    #[cfg(all(test, unix, feature = "sdk"))]
+    pub fn fail_cleanup(&self, reason: &str) {
+        self.family.fail(reason)
     }
     #[cfg(feature = "sdk")]
     pub async fn resources(&self) -> Result<Option<SessionResources>> {

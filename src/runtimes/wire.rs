@@ -1188,10 +1188,16 @@ impl Wire {
             self.process.close().await?
         };
         let mut finished = self.finished.clone();
-        if timeout(Duration::from_secs(2), finished.wait_for(|v| *v))
+        let published = timeout(Duration::from_secs(2), finished.wait_for(|v| *v))
             .await
-            .is_err()
-        {
+            .is_ok();
+        // A one-shot query keeps its result. Only a session owner releases
+        // resources on the strength of a confirmed close.
+        #[cfg(feature = "sdk")]
+        if self.sink.bound() {
+            exit.confirm_cleanup()?;
+        }
+        if !published {
             return Ok(Some(ResponseBody::Exited {
                 code: exit.code,
                 reason: exit.reason,
@@ -1204,6 +1210,9 @@ impl Wire {
 impl Wire {
     pub async fn resources(&self) -> Result<Option<Value>> {
         Ok(self.process.resources().await?.map(|r| json!(r)))
+    }
+    pub async fn observe_descendants(&self) {
+        self.process.observe_descendants().await;
     }
     pub async fn capture_descendants(&self) {
         self.process.capture_descendants().await;
@@ -1257,6 +1266,58 @@ mod tests {
                 "{codec:?}: {result:?}"
             );
         }
+    }
+    #[cfg(feature = "sdk")]
+    #[tokio::test]
+    async fn dispose_reports_unconfirmed_cleanup_on_every_attempt() {
+        struct Pass;
+        impl Projector for Pass {
+            fn project(&mut self, _: &mut Packet) -> Vec<EventBody> {
+                vec![]
+            }
+        }
+        struct Driver(Arc<Wire>);
+        #[async_trait::async_trait]
+        impl SessionAdapter for Driver {
+            async fn dispatch(
+                &self,
+                _: &RawEvent,
+                _: &RequestBody,
+                _: &[LoadedImage],
+            ) -> Result<ResponseBody> {
+                unreachable!()
+            }
+            async fn close(&self) -> Result<Option<ResponseBody>> {
+                self.0.close().await
+            }
+        }
+        let launch = Launch::new("/bin/sh").args(["-c", "read -r line || exit 0"]);
+        let wire = Wire::open(launch, WireOptions::new(Codec::Stream)).unwrap();
+        let k = SessionKernel::new("s");
+        wire.bind(k.clone(), Pass);
+        wire.process.fail_cleanup("process table unavailable");
+        let s = Session::from_adapter(k, Default::default(), Arc::new(Driver(wire)));
+        let (first, second) = tokio::join!(s.dispose(), s.dispose());
+        for result in [first, second, s.dispose().await] {
+            let Err(Error::CleanupUnconfirmed(reason)) = result else {
+                panic!("{result:?}")
+            };
+            assert_eq!(reason, "process table unavailable");
+        }
+        // The exit answers the first attempt. The retry must not be accepted.
+        let expected = "process cleanup unconfirmed: process table unavailable";
+        let records = s.records();
+        let replies: Vec<_> = records.iter().filter_map(|r| r.response()).collect();
+        assert_eq!(
+            replies,
+            [
+                &ResponseBody::Exited {
+                    code: Some(0),
+                    reason: Some(expected.into()),
+                },
+                &ResponseBody::rejected(RejectionCode::Error, expected),
+            ]
+        );
     }
 }
 

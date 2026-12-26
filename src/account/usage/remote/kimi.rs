@@ -243,10 +243,13 @@ fn revoked(v: &Value) -> bool {
     v["access_token"] == "" && v["refresh_token"] == "" && v["expires_at"] == 0
 }
 pub(super) async fn usage(ins: &Installation, q: &QueryOptions) -> Result<Snapshot> {
+    let home = runtimes::kimi::code_home(&q.env)?;
+    let turn = runtimes::kimi::refresh_turn(&home, &q.env).await;
     let result = query_launch(ins, q)?
         .args(["provider", "list", "--json"])
         .capture(q.timeout.unwrap_or(Duration::from_secs(30)), None)
         .await?;
+    drop(turn);
     let v = json_body(&result.stdout);
     let p = &v["providers"]["managed:kimi-code"];
     let oauth = &p["oauth"];
@@ -285,9 +288,7 @@ pub(super) async fn usage(ins: &Installation, q: &QueryOptions) -> Result<Snapsh
     {
         return Ok(Snapshot::unsupported(Unsupported::UnsupportedAuthStorage));
     }
-    let token_file = dir(q, "KIMI_CODE_HOME", ".kimi-code")?
-        .join("credentials")
-        .join(format!("{slot}.json"));
+    let token_file = home.join("credentials").join(format!("{slot}.json"));
     let Some(record) = read_json(&token_file).await? else {
         return Ok(Snapshot::reauth(Reauth::CredentialsMissing));
     };
