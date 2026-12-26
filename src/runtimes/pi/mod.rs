@@ -38,12 +38,26 @@ pub(super) async fn connect(
     let running = projector.live.clone();
     let admission = running.clone();
     options.filter = Some(Arc::new(move |wire, p| {
-        if matches!(p.method.as_str(), "agent_start" | "compaction_start") {
-            let mut live = admission.lock();
-            if live.abort {
-                send_abort(wire, &live);
-                live.abort = false
+        match p.method.as_str() {
+            "agent_start" => {
+                let mut live = admission.lock();
+                if live.abort {
+                    send_abort(wire, &live);
+                    live.abort = false
+                }
             }
+            "compaction_start" => {
+                let mut live = admission.lock();
+                live.compacting.send_replace(true);
+                if live.abort {
+                    send_abort(wire, &live);
+                    live.abort = false
+                }
+            }
+            "compaction_end" => {
+                admission.lock().compacting.send_replace(false);
+            }
+            _ => {}
         }
         if p.method == "extension_ui_request" {
             let id = text(&p.native, "id").unwrap_or_else(new_id);

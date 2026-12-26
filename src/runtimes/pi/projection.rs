@@ -254,7 +254,6 @@ impl Projector for PiProjection {
                 })
             }
             "compaction_start" => {
-                self.live.lock().compacting.send_replace(true);
                 if v["reason"] == "manual"
                     && let Some(c) = &mut self.live.lock().compact
                     && let Some(tx) = c.admission.take()
@@ -267,7 +266,6 @@ impl Projector for PiProjection {
                 })
             }
             "compaction_end" => {
-                self.live.lock().compacting.send_replace(false);
                 let reason = text(v, "errorMessage");
                 let outcome = if v["aborted"] == true {
                     CompactionResult::Aborted
