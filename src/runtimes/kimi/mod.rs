@@ -4,7 +4,7 @@ use crate::{EventBody as E, process};
 use futures_util::{SinkExt, StreamExt};
 use parking_lot::Mutex;
 use std::{
-    collections::{HashMap, HashSet},
+    collections::{BTreeSet, HashMap, HashSet},
     sync::Arc,
     time::Duration,
 };
@@ -23,7 +23,8 @@ mod socket;
 use endpoint::Endpoint;
 pub(crate) use endpoint::Web;
 pub use projection::*;
-pub(crate) use refresh::refresh_settled;
+use refresh::RefreshTurn;
+pub(crate) use refresh::{code_home, refresh_settled, refresh_turn};
 
 pub fn kap_candidate(version: Option<&str>) -> bool {
     version_at_least(version, "2.7.3")

@@ -326,6 +326,12 @@ pub(super) async fn catalog(
             return Ok(version_error(s, "1.5.0"));
         }
     }
+    // Held until the process has closed.
+    let _turn = if id == "kimi" {
+        Some(kimi::refresh_turn(&kimi::code_home(&o.env)?, &o.env).await)
+    } else {
+        None
+    };
     let (w, init) = match acp::reader(id, ins, o, None).await {
         Ok(c) => c,
         Err(Error::RuntimeFailure {

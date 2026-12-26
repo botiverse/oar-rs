@@ -9,8 +9,15 @@
 //! Kimi holds `<home>/oauth/<slot>.lock`, a directory whose modification time it
 //! renews every 2.5 seconds, from before the request until after the save. It
 //! takes no lock on Windows or with `KIMI_DISABLE_OAUTH_LOCK=1`.
+//!
+//! Without the lock, two Kimi processes send the same refresh token. The login
+//! server refuses the second, and unless the first has saved its new login
+//! within 100 ms, Kimi marks the login as rejected, sometimes over the saved
+//! one. So one query of this process renews a due login and the others wait for
+//! its Kimi process to end. Meanwhile nothing here opens the login file: Kimi
+//! renames the new file over it once, which Windows refuses while it is open.
 use super::*;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use tokio::time::Instant;
 
 const LOCK_STALE: Duration = Duration::from_secs(5);
@@ -62,9 +69,60 @@ async fn renewal_due(home: &Path) -> bool {
     }
     false
 }
+pub(crate) fn code_home(env: &Environment) -> Result<PathBuf> {
+    match installation::env_value(env, "KIMI_CODE_HOME").filter(|v| !v.is_empty()) {
+        Some(home) => Ok(home.into()),
+        None => Ok(installation::home(env)?.join(".kimi-code")),
+    }
+}
+fn has_lock(env: &Environment) -> bool {
+    cfg!(any(target_os = "macos", target_os = "linux"))
+        && installation::env_value(env, "KIMI_DISABLE_OAUTH_LOCK").is_none_or(|v| v != "1")
+}
+static RENEWING: Mutex<BTreeSet<PathBuf>> = Mutex::new(BTreeSet::new());
+
+/// Held by a query from before it starts Kimi until that process has ended.
+pub(crate) struct RefreshTurn(Option<PathBuf>);
+impl RefreshTurn {
+    pub(super) fn none() -> Self {
+        Self(None)
+    }
+}
+impl Drop for RefreshTurn {
+    fn drop(&mut self) {
+        if let Some(home) = &self.0 {
+            RENEWING.lock().remove(home);
+        }
+    }
+}
+/// While a login is due and Kimi takes no lock, the first query goes ahead and
+/// the others start together after it. They wait for one process only, and at
+/// most the kill grace period: a build that does not refresh at startup, or a
+/// login server that does not answer, must not queue every query.
+pub(crate) async fn refresh_turn(home: &Path, env: &Environment) -> RefreshTurn {
+    let running = || RENEWING.lock().contains(home);
+    if has_lock(env) || (!running() && !renewal_due(home).await) {
+        return RefreshTurn::none();
+    }
+    if RENEWING.lock().insert(home.to_owned()) {
+        return RefreshTurn(Some(home.to_owned()));
+    }
+    let asked = Instant::now();
+    while running() && asked.elapsed() < process::host_kill_grace() {
+        tokio::time::sleep(POLL).await
+    }
+    RefreshTurn::none()
+}
 /// Returns once no Kimi process is refreshing, or about to refresh, a login
 /// under `home`; at the latest after the host's kill grace period.
-pub(crate) async fn refresh_settled(home: &Path) {
+pub(crate) async fn refresh_settled(home: &Path, env: &Environment) {
+    if !has_lock(env) {
+        // Nothing shows the refresh, and looking at the login could break its save.
+        if RENEWING.lock().contains(home) {
+            tokio::time::sleep(START).await
+        }
+        return;
+    }
     let asked = Instant::now();
     let mut started = false;
     while asked.elapsed() < process::host_kill_grace() {
