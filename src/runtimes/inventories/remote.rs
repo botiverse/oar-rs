@@ -275,7 +275,7 @@ pub(super) async fn claude(
         "--no-session-persistence",
     ]);
     launch.env = stream::claude_env(o);
-    let w = Wire::open(launch, WireOptions::new(Codec::Stream))?;
+    let w = stream::ClaudeQuery::open(launch)?;
     let r = async {
         let init = control(&w, "initialize", json!({})).await?;
         match kind {

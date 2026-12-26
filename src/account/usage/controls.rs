@@ -1,4 +1,5 @@
 use super::*;
+use crate::runtimes::stream::ClaudeQuery;
 
 pub fn project_claude_usage(v: &Value, email: Option<String>) -> Result<Snapshot> {
     if v["rate_limits_available"] == false {
@@ -264,27 +265,27 @@ pub(super) async fn claude(ins: &Installation, q: &QueryOptions) -> Result<Snaps
     if !help.success || !help.stdout.split_whitespace().any(|s| s == "--safe-mode") {
         return Ok(Snapshot::unsupported(Unsupported::UnsupportedInstallation));
     }
-    let w = Wire::open(
-        launch.args([
-            "-p",
-            "--input-format",
-            "stream-json",
-            "--output-format",
-            "stream-json",
-            "--verbose",
-            "--no-session-persistence",
-            "--safe-mode",
-        ]),
-        WireOptions::new(Codec::Stream),
-    )?;
+    let w = ClaudeQuery::open(launch.args([
+        "-p",
+        "--input-format",
+        "stream-json",
+        "--output-format",
+        "stream-json",
+        "--verbose",
+        "--no-session-persistence",
+        "--safe-mode",
+    ]))?;
     let init = match w.call("initialize", json!({})).await {
         Ok(v) => v,
-        Err(e) => return claude_refusal(e, q, None).await,
+        Err(e) => {
+            w.close().await?;
+            return claude_refusal(e, q, None).await;
+        }
     };
     let account = &init["response"]["response"]["account"];
     let email = trimmed(account, "email");
     let reply = w.call("get_usage", json!({"skip_behaviors":true})).await;
-    w.stop();
+    w.close().await?;
     let result = match reply {
         Ok(v) => v,
         Err(e) => return claude_refusal(e, q, email).await,

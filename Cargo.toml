@@ -175,6 +175,10 @@ name = "claude_approvals"
 required-features = ["sdk"]
 
 [[test]]
+name = "claude_refresh"
+required-features = ["sdk"]
+
+[[test]]
 name = "cli"
 required-features = ["sdk"]
 
