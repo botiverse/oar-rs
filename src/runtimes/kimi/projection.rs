@@ -21,6 +21,8 @@ pub struct KapProjection {
     finished: HashSet<String>,
     compactions: HashSet<String>,
     compacted: HashSet<String>,
+    /// Agents whose failed compaction item still awaits its `compaction.cancelled` notice.
+    compaction_failed: HashSet<Vec<String>>,
     tasks: HashSet<String>,
     done: HashSet<String>,
     seen: HashSet<String>,
@@ -424,11 +426,14 @@ impl KapProjection {
                 }
                 if !start && self.compacted.insert(id.clone()) {
                     if trigger.as_deref() == Some("manual") && path.is_empty() {
-                        l.compact = false
+                        l.compacted()
                     }
                     let outcome = match key(item, "outcome") {
                         "interrupted" => CompactionResult::Aborted,
-                        "failed" => CompactionResult::Failed,
+                        "failed" => {
+                            self.compaction_failed.insert(path.to_vec());
+                            CompactionResult::Failed
+                        }
                         _ => CompactionResult::Completed,
                     };
                     ev.push(E::CompactionEnded {
@@ -436,12 +441,37 @@ impl KapProjection {
                         trigger,
                         request_id: None,
                         outcome,
-                        reason: None,
+                        reason: text(&item["error"], "message"),
                     })
                 }
             }
             _ => {}
         }
+    }
+    /// Kimi sends this notice for every compaction that did not finish. A failed
+    /// one has its item first. A cancelled one has no item, so the notice is its
+    /// only end.
+    fn compaction_cancelled(&mut self, path: &[String], ev: &mut Vec<E>) {
+        if self.compaction_failed.remove(path) {
+            return;
+        }
+        let mut l = self.live.lock();
+        let manual = path.is_empty() && l.compact;
+        if manual {
+            l.compacted()
+        }
+        let trigger = Some(if manual { "manual" } else { "auto" }.to_owned());
+        ev.push(E::CompactionStarted {
+            compaction_id: None,
+            trigger: trigger.clone(),
+        });
+        ev.push(E::CompactionEnded {
+            compaction_id: None,
+            trigger,
+            request_id: None,
+            outcome: CompactionResult::Aborted,
+            reason: None,
+        })
     }
     pub fn fold(&mut self, v: Value) -> KapFrame {
         let ty = key(&v, "type");
@@ -567,6 +597,9 @@ impl KapProjection {
                     .or(span)
             }
             "turn.updated" => self.update(agent, turn, &v, &mut ev),
+            "notice" if v["code"] == "compaction.cancelled" => {
+                self.compaction_cancelled(&path, &mut ev)
+            }
             "item.started" | "item.ended" => self.item(
                 &path,
                 turn,
