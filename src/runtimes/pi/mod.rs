@@ -232,8 +232,7 @@ impl SessionAdapter for Driver {
         }
     }
     fn pending_native_work(&self) -> bool {
-        let live = self.live.lock();
-        live.active || live.compact.is_some()
+        self.live.lock().busy()
     }
     async fn dispatch(
         &self,
@@ -256,7 +255,7 @@ impl SessionAdapter for Driver {
                 }
                 {
                     let mut live = self.live.lock();
-                    if live.compact.is_some() {
+                    if live.manual_compaction() {
                         return Ok(ResponseBody::rejected(
                             RejectionCode::Busy,
                             "Pi compaction is in progress",
@@ -279,7 +278,7 @@ impl SessionAdapter for Driver {
                 let (tx, rx) = tokio::sync::oneshot::channel();
                 {
                     let mut live = self.live.lock();
-                    if live.active || live.compact.is_some() {
+                    if live.busy() {
                         return Ok(ResponseBody::rejected(
                             RejectionCode::Busy,
                             "Pi compaction requires an idle session",
@@ -311,7 +310,7 @@ impl SessionAdapter for Driver {
                         "Pi has not yet started manual compaction",
                     ));
                 }
-                if live.native || live.compact.is_some() || *live.compacting.borrow() {
+                if live.native || live.manual_compaction() || *live.compacting.borrow() {
                     send_abort(&self.wire, &live)
                 } else if live.active {
                     live.abort = true

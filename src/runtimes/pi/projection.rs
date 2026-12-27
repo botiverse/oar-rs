@@ -15,6 +15,9 @@ pub(super) struct Live {
     pub context: Option<ContextUsage>,
     pub native: bool,
     pub compact: Option<Manual>,
+    /// Pi runs a manual compaction this SDK did not ask for, e.g. an
+    /// extension's `ctx.compact()`. It refuses prompts until the end.
+    pub external: bool,
     pub abort: bool,
     /// Pi compacts before it answers the prompt that needs it (1.9.0).
     pub compacting: tokio::sync::watch::Sender<bool>,
@@ -22,6 +25,12 @@ pub(super) struct Live {
     pub next: Option<(String, Option<String>)>,
 }
 impl Live {
+    pub fn manual_compaction(&self) -> bool {
+        self.compact.is_some() || self.external
+    }
+    pub fn busy(&self) -> bool {
+        self.active || self.manual_compaction()
+    }
     /// The prompt ended without a run of its own.
     pub fn unstarted(&mut self) {
         self.active = self.native;
@@ -71,6 +80,7 @@ impl Projector for PiProjection {
         let mut live = self.live.lock();
         live.fallback.clear();
         live.compact = None;
+        live.external = false;
         live.compacting.send_replace(false);
     }
     fn project(&mut self, p: &mut Packet) -> Vec<E> {
@@ -254,11 +264,17 @@ impl Projector for PiProjection {
                 })
             }
             "compaction_start" => {
-                if v["reason"] == "manual"
-                    && let Some(c) = &mut self.live.lock().compact
-                    && let Some(tx) = c.admission.take()
-                {
-                    let _ = tx.send(ResponseBody::accepted());
+                let mut live = self.live.lock();
+                if v["reason"] != "manual" {
+                    // Part of a run, which agent_settled ends. An extension's
+                    // run can compact before its agent_start.
+                    live.active = true
+                } else if let Some(c) = &mut live.compact {
+                    if let Some(tx) = c.admission.take() {
+                        let _ = tx.send(ResponseBody::accepted());
+                    }
+                } else {
+                    live.external = true
                 }
                 ev.push(E::CompactionStarted {
                     compaction_id: None,
@@ -279,6 +295,7 @@ impl Projector for PiProjection {
                     if live.compact.as_ref().is_some_and(|c| c.admission.is_none()) {
                         live.compact = None
                     }
+                    live.external = false;
                     live.fallback.clear();
                     live.abort = false;
                 }
