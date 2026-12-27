@@ -430,10 +430,7 @@ impl KapProjection {
                     }
                     let outcome = match key(item, "outcome") {
                         "interrupted" => CompactionResult::Aborted,
-                        "failed" => {
-                            self.compaction_failed.insert(path.to_vec());
-                            CompactionResult::Failed
-                        }
+                        "failed" => CompactionResult::Failed,
                         _ => CompactionResult::Completed,
                     };
                     ev.push(E::CompactionEnded {
@@ -446,6 +443,18 @@ impl KapProjection {
                 }
             }
             _ => {}
+        }
+    }
+    /// Remembers a failed item until its notice. Only for live frames: an item in a
+    /// `turns` snapshot has no notice to come. Any other live item starts afresh.
+    fn track_failed_compaction(&mut self, path: &[String], item: &Value, ended: bool) {
+        if item["kind"] != "compaction" {
+            return;
+        }
+        if ended && item["outcome"] == "failed" {
+            self.compaction_failed.insert(path.to_vec());
+        } else {
+            self.compaction_failed.remove(path);
         }
     }
     /// Kimi sends this notice for every compaction that did not finish. A failed
@@ -498,6 +507,10 @@ impl KapProjection {
         let mut interaction = None;
         match ty {
             "agent" => {
+                // A failed item without a notice must not swallow the notice of the next compaction.
+                if v["compacting"] == true {
+                    self.compaction_failed.remove(&path);
+                }
                 if let Some(model) = first_string(&v, &["model"])
                     && self.models.get(agent) != Some(&model)
                 {
@@ -600,14 +613,17 @@ impl KapProjection {
             "notice" if v["code"] == "compaction.cancelled" => {
                 self.compaction_cancelled(&path, &mut ev)
             }
-            "item.started" | "item.ended" => self.item(
-                &path,
-                turn,
-                &v["item"],
-                ty == "item.started",
-                &mut ev,
-                &mut subscribe,
-            ),
+            "item.started" | "item.ended" => {
+                self.item(
+                    &path,
+                    turn,
+                    &v["item"],
+                    ty == "item.started",
+                    &mut ev,
+                    &mut subscribe,
+                );
+                self.track_failed_compaction(&path, &v["item"], ty == "item.ended")
+            }
             "item.updated" if !self.history.contains(turn) => {
                 if let Some(id) = text(&v, "item_id") {
                     let set = &v["set"];
@@ -668,6 +684,41 @@ impl KapProjection {
             body: FrameBody::new(ty.to_owned(), v, ev),
             subscribe,
             interaction,
+        }
+    }
+}
+#[cfg(test)]
+mod tests {
+    use super::*;
+    /// A cancelled compaction has only its notice. A failed one before it whose
+    /// own notice never came must not swallow that.
+    #[test]
+    fn a_cancelled_compaction_ends_after_an_unannounced_failure() {
+        let item = |id: &str, outcome: &str| json!({"type":"system","kind":"compaction","item_id":id,"status":"ended","outcome":outcome,"trigger":"auto"});
+        let live = |id, outcome| json!({"type":"item.ended","agent_id":"a","turn_id":"t","item":item(id, outcome)});
+        let snapshot = json!({"type":"turns","agent_id":"a","turns":[{"turn_id":"t","kind":"agent","status":"ended","outcome":"completed","items":[item("c","failed")]}]});
+        let start = json!({"type":"agent","agent_id":"a","compacting":true});
+        for earlier in [
+            vec![],
+            vec![snapshot],
+            vec![live("c", "failed"), start],
+            vec![live("c", "failed"), live("d", "completed")],
+        ] {
+            let mut p = KapProjection::default();
+            for frame in earlier {
+                p.fold(frame);
+            }
+            let notice = json!({"type":"notice","agent_id":"a","code":"compaction.cancelled"});
+            assert!(matches!(
+                &p.fold(notice).body.events[..],
+                [
+                    E::CompactionStarted { .. },
+                    E::CompactionEnded {
+                        outcome: CompactionResult::Aborted,
+                        ..
+                    }
+                ]
+            ));
         }
     }
 }

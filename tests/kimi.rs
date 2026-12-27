@@ -55,9 +55,14 @@ async fn kap_controls_and_first_snapshot() {
 }
 #[tokio::test]
 async fn kap_abort_cancels_a_compaction_and_the_notice_ends_it() {
+    // The second server sends the notice before it answers the cancel.
+    cancelled_compaction("held_compact").await;
+    cancelled_compaction("held_compact_late_reply").await;
+}
+async fn cancelled_compaction(scenario: &str) {
     let d = tempfile::tempdir().unwrap();
     let s = kimi_runtime()
-        .session(&engine(&d), options(&d, "held_compact"))
+        .session(&engine(&d), options(&d, scenario))
         .await
         .unwrap();
     let abort = async {

@@ -98,7 +98,7 @@ function emitUnfinishedCompaction(wsHub, error) {
 
 function handleCompact(wsHub, res) {
   sendOk(res, { compacting: true });
-  if (scenario === "held_compact") { return; }
+  if (scenario === "held_compact" || scenario === "held_compact_late_reply") { return; }
   if (scenario === "failed_compact") {
     setTimeout(() => { emitUnfinishedCompaction(wsHub, { code: "compaction.failed", message: "APIStatusError: Controlled summary failure", name: "Error2", status_code: 400, retryable: false }); }, 20);
     return;
@@ -231,6 +231,11 @@ function dispatchSecondaryRoute(ctx, res) {
   if (ctx.method === "POST" && ctx.url.endsWith(":compact")) { handleCompact(ctx.wsHub, res); return; }
   if (ctx.method === "POST" && ctx.url.endsWith(":cancel")) {
     if (scenario === "cancel_false") { sendOk(res, { cancelled: false }); return; }
+    if (scenario === "held_compact_late_reply") {
+      emitUnfinishedCompaction(ctx.wsHub);
+      setTimeout(() => { sendOk(res, { cancelled: true }); }, 60);
+      return;
+    }
     if (scenario === "late_cancel_reply") {
       ctx.state.heldPromptRelease = null;
       const turnId = ctx.state.activeTurnId ?? `turn-${ctx.state.latestPromptId}`;
