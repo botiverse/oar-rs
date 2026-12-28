@@ -57,6 +57,11 @@ impl Live {
     fn busy(&self) -> bool {
         self.active() || !self.steers.is_empty() || self.compact
     }
+    /// The manual compaction ended. No turn runs beside it, so an abort was for it.
+    fn compacted(&mut self) {
+        self.compact = false;
+        self.aborts.clear();
+    }
     fn start(&mut self, id: &str, t: &Value) {
         if !self.awaiting && self.steers.is_empty() {
             self.aborting = false;
@@ -298,7 +303,8 @@ impl Driver {
     async fn abort(&self, url: &str, id: &str) -> ResponseBody {
         {
             let mut l = self.live.lock();
-            if !l.active() && l.steers.is_empty() {
+            // Kimi's session cancel stops a running compaction too.
+            if !l.busy() {
                 return no_turn();
             }
             l.aborts.insert(id.into());
@@ -326,7 +332,7 @@ impl Driver {
                 failure: None,
             },
             Ok(v) => {
-                if l.aborts.contains(id) {
+                if l.aborts.contains(id) && !l.compact {
                     l.aborting = true
                 }
                 return ResponseBody::Accepted {

@@ -54,6 +54,62 @@ async fn kap_controls_and_first_snapshot() {
     );
 }
 #[tokio::test]
+async fn kap_abort_cancels_a_compaction_and_the_notice_ends_it() {
+    // The second server sends the notice before it answers the cancel.
+    cancelled_compaction("held_compact").await;
+    cancelled_compaction("held_compact_late_reply").await;
+}
+async fn cancelled_compaction(scenario: &str) {
+    let d = tempfile::tempdir().unwrap();
+    let s = kimi_runtime()
+        .session(&engine(&d), options(&d, scenario))
+        .await
+        .unwrap();
+    let abort = async {
+        while !log(&d).contains(":compact") {
+            tokio::time::sleep(Duration::from_millis(5)).await
+        }
+        s.abort().await.unwrap().ensure_accepted().unwrap();
+    };
+    let (outcome, ()) = timeout(WAIT, async {
+        tokio::join!(s.compact(Default::default()), abort)
+    })
+    .await
+    .unwrap();
+    let outcome = outcome.unwrap();
+    assert!(
+        matches!(outcome, CompactionOutcome::Aborted { .. }),
+        "{outcome:?}"
+    );
+    assert_eq!(prompt(&s, "next").await.text(), "reply:next");
+    s.dispose().await.unwrap();
+}
+#[tokio::test]
+async fn kap_a_failed_compaction_says_why_and_ends_once() {
+    let d = tempfile::tempdir().unwrap();
+    let s = kimi_runtime()
+        .session(&engine(&d), options(&d, "failed_compact"))
+        .await
+        .unwrap();
+    let outcome = timeout(WAIT, s.compact(Default::default()))
+        .await
+        .unwrap()
+        .unwrap();
+    assert!(
+        matches!(&outcome, CompactionOutcome::Failed { reason, .. } if reason == "APIStatusError: Controlled summary failure"),
+        "{outcome:?}"
+    );
+    assert_eq!(prompt(&s, "next").await.text(), "reply:next");
+    let ends = s
+        .records()
+        .iter()
+        .flat_map(|r| r.events().to_vec())
+        .filter(|e| matches!(e, EventBody::CompactionEnded { .. }))
+        .count();
+    assert_eq!(ends, 1);
+    s.dispose().await.unwrap();
+}
+#[tokio::test]
 async fn kap_history_and_disconnect() {
     let d = tempfile::tempdir().unwrap();
     let i = engine(&d);
