@@ -641,6 +641,9 @@ impl Projector for StreamProjection {
                         } else if let Some(model) = text(v, "model") {
                             ev.push(E::Model { model })
                         }
+                        if let Some(tools) = tool_names(&v["tools"], |t| t) {
+                            ev.push(E::Tools { tools })
+                        }
                     }
                     "compact_boundary" => {
                         self.compacting.remove(path);

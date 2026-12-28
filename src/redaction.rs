@@ -551,6 +551,7 @@ impl Redactor {
             Model { model } => self.clean(model),
             Effort { effort } => opt(effort),
             ServiceTier { service_tier } => self.clean(service_tier),
+            Tools { tools } => tools.iter_mut().for_each(|t| self.clean(t)),
             TaskStarted {
                 task_id,
                 native_type,

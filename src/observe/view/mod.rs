@@ -211,6 +211,8 @@ pub struct SessionView {
     pub model: Option<String>,
     pub effort: Option<String>,
     pub service_tier: Option<String>,
+    #[serde(default)]
+    pub tools: Option<Vec<String>>,
     pub context: Option<ContextUsage>,
     pub usage: SessionUsage,
     pub pending_requests: Vec<PendingRequest>,
@@ -240,6 +242,7 @@ pub fn initial_session_view(root: Option<&str>) -> SessionView {
         model: None,
         effort: None,
         service_tier: None,
+        tools: None,
         context: None,
         usage: Default::default(),
         pending_requests: vec![],
@@ -327,6 +330,7 @@ impl SessionView {
             self.effort = None;
             self.context = None;
             self.service_tier = None;
+            self.tools = None;
             self.exited = None;
             self.open_turn = -1;
             self.status_state = StatusState::default();

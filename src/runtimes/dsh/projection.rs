@@ -74,6 +74,7 @@ struct Fold {
     window: Option<i64>,
     model: Option<String>,
     effort: Option<Option<String>>,
+    tools: Option<Vec<String>>,
 }
 impl Fold {
     fn route(&mut self, v: &Value, initial: bool, events: &mut Vec<E>) {
@@ -303,7 +304,15 @@ impl DshProjection {
                 }
             }
             "request/context" => s.window = d["contextWindow"].as_i64(),
-            "request/header" => s.route(&d["header"]["config"], false, events),
+            "request/header" => {
+                s.route(&d["header"]["config"], false, events);
+                if let Some(tools) = tool_names(&d["header"]["tools"], |t| &t["name"])
+                    && s.tools.as_ref() != Some(&tools)
+                {
+                    s.tools = Some(tools.clone());
+                    events.push(E::Tools { tools })
+                }
+            }
             "subagent/descriptor" => s.route(d, true, events),
             "subagent/catalog" => {
                 if let Some(child) = text(d, "childId")

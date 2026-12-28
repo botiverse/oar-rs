@@ -282,6 +282,7 @@ impl SessionView {
             E::ServiceTier { service_tier } if root => {
                 self.service_tier = Some(service_tier.clone())
             }
+            E::Tools { tools } if root => self.tools = Some(tools.clone()),
             other => {
                 let Some(notice) = ViewNotice::from_event(other) else {
                     return;

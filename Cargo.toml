@@ -363,6 +363,10 @@ name = "local_agents"
 required-features = ["local"]
 
 [[test]]
+name = "effective_tools"
+required-features = ["sdk"]
+
+[[test]]
 name = "text_clients"
 required-features = ["text"]
 
