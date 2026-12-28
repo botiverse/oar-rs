@@ -325,6 +325,8 @@ impl ScriptedTurn {
             self.state.tasks.fetch_add(1, Ordering::Relaxed) + 1
         );
         let event = EventBody::TaskStarted {
+            subagent_type: None,
+            child_agent_path: None,
             task_id: task_id.clone(),
             task_type: spec.task_type,
             background: spec.background,
@@ -358,6 +360,7 @@ impl ScriptedTask {
     pub fn update(&self, status: Option<TaskStatus>, description: Option<String>) {
         if self.open.load(Ordering::Acquire) && self.kernel.unreachable().is_none() {
             let event = EventBody::TaskUpdated {
+                child_agent_path: None,
                 task_id: self.task_id.clone(),
                 status,
                 description,

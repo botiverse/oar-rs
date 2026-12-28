@@ -238,6 +238,7 @@ impl KapProjection {
         }
         let call = call.or_else(|| prior.filter(|p| p != &id));
         self.child(path, call.as_deref().unwrap_or(&id), child, subscribe);
+        let child_agent_path = self.paths.get(child).cloned();
         if snapshot {
             if path.is_empty() && v["status"] == "ended" {
                 self.tasks.insert(id.clone());
@@ -254,6 +255,7 @@ impl KapProjection {
                 _ => TaskType::Other,
             };
             ev.push(E::TaskStarted {
+                subagent_type: None,
                 task_id: id.clone(),
                 task_type,
                 native_type: text(v, "kind"),
@@ -261,6 +263,7 @@ impl KapProjection {
                 description,
                 background,
                 child_session_id: None,
+                child_agent_path,
                 model: None,
                 ambient: None,
             })
@@ -268,6 +271,7 @@ impl KapProjection {
             ev.push(E::TaskUpdated {
                 task_id: id.clone(),
                 status: Some(TaskStatus::Running),
+                child_agent_path,
                 description,
                 background,
                 error: None,

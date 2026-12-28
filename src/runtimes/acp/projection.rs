@@ -640,6 +640,7 @@ fn grok_tasks(method: &str, u: &Value, ev: &mut Vec<E>) {
                 text(u, "subagent_type")
             };
             ev.push(E::TaskStarted {
+                child_agent_path: None,
                 task_id,
                 task_type: if shell {
                     TaskType::Shell
@@ -647,6 +648,11 @@ fn grok_tasks(method: &str, u: &Value, ev: &mut Vec<E>) {
                     TaskType::Agent
                 },
                 native_type,
+                subagent_type: if shell {
+                    None
+                } else {
+                    first_string(u, &["subagent_type"])
+                },
                 description: if shell {
                     first_string(u, &["description", "monitor_description"])
                 } else {
@@ -797,6 +803,8 @@ impl Projector for AcpProjection {
                 let task_id = child.to_owned();
                 match key(v, "status") {
                     "created" => ev.push(E::TaskStarted {
+                        subagent_type: None,
+                        child_agent_path: None,
                         task_id,
                         task_type: TaskType::Agent,
                         native_type: None,
@@ -808,6 +816,7 @@ impl Projector for AcpProjection {
                         ambient: None,
                     }),
                     "running" => ev.push(E::TaskUpdated {
+                        child_agent_path: None,
                         task_id,
                         status: Some(TaskStatus::Running),
                         background: None,

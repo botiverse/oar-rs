@@ -14,12 +14,14 @@ pub struct TaskView {
     pub agent_path: Vec<String>,
     pub task_type: TaskType,
     pub native_type: Option<String>,
+    pub subagent_type: Option<String>,
     pub description: Option<String>,
     pub status: TaskStatus,
     pub background: Option<bool>,
     pub ambient: Option<bool>,
     pub tool_call_id: Option<String>,
     pub child_session_id: Option<String>,
+    pub child_agent_path: Option<Vec<String>>,
     pub model: Option<String>,
     pub summary: Option<String>,
     pub output: Option<String>,
@@ -38,11 +40,13 @@ impl TaskView {
             task_type: TaskType::Other,
             status: TaskStatus::Running,
             native_type: None,
+            subagent_type: None,
             description: None,
             background: None,
             ambient: None,
             tool_call_id: None,
             child_session_id: None,
+            child_agent_path: None,
             model: None,
             summary: None,
             output: None,
@@ -91,24 +95,33 @@ pub fn apply_task_event(tasks: &mut TaskMap, event: &E, r: &RawEvent) {
         E::TaskStarted {
             task_type,
             native_type,
+            subagent_type,
             description,
             tool_call_id,
             child_session_id,
+            child_agent_path,
             model,
             background,
             ambient,
             ..
         } => {
             if t.started_at.is_some() {
-                *t = TaskView::placeholder(id, r)
+                // A start that does not know the child's path does not take it away.
+                let child_agent_path = t.child_agent_path.take();
+                *t = TaskView {
+                    child_agent_path,
+                    ..TaskView::placeholder(id, r)
+                }
             }
             t.owner(r);
             t.started_at = Some(r.received_at);
             t.task_type = *task_type;
             patch(&mut t.native_type, native_type);
+            patch(&mut t.subagent_type, subagent_type);
             patch(&mut t.description, description);
             patch(&mut t.tool_call_id, tool_call_id);
             patch(&mut t.child_session_id, child_session_id);
+            patch(&mut t.child_agent_path, child_agent_path);
             patch(&mut t.model, model);
             patch(&mut t.background, background);
             patch(&mut t.ambient, ambient);
@@ -118,6 +131,7 @@ pub fn apply_task_event(tasks: &mut TaskMap, event: &E, r: &RawEvent) {
             description,
             error,
             background,
+            child_agent_path,
             ..
         } => {
             if let Some(s) = status {
@@ -128,7 +142,8 @@ pub fn apply_task_event(tasks: &mut TaskMap, event: &E, r: &RawEvent) {
             }
             patch(&mut t.description, description);
             patch(&mut t.error, error);
-            patch(&mut t.background, background)
+            patch(&mut t.background, background);
+            patch(&mut t.child_agent_path, child_agent_path)
         }
         E::TaskEnded {
             status,
@@ -137,7 +152,12 @@ pub fn apply_task_event(tasks: &mut TaskMap, event: &E, r: &RawEvent) {
             output_file,
             ..
         } => {
-            if t.started_at.is_none() && t.session_id == id && r.session_id != id {
+            // A row made from the child's own report belongs to the child until the
+            // parent says the task ended.
+            let from_child = t.session_id == id && r.session_id != id
+                || t.child_agent_path.as_ref() == Some(&t.agent_path)
+                    && r.agent_path != t.agent_path;
+            if t.started_at.is_none() && from_child {
                 t.owner(r)
             }
             t.ended_at = Some(r.received_at);

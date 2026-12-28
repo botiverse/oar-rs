@@ -361,6 +361,7 @@
                 "taskId": "a34006fbf270f12e6",
                 "taskType": "agent",
                 "nativeType": "local_agent",
+                "subagentType": "general-purpose",
                 "description": "OAR_TASK_FOREGROUND",
                 "toolCallId": "call_00_xIke7I9RRtBdieRh82OJ1321"
               }
@@ -484,6 +485,7 @@
                 "taskId": "a1e6838b68ddad7e5",
                 "taskType": "agent",
                 "nativeType": "local_agent",
+                "subagentType": "general-purpose",
                 "description": "OAR_TASK_PEER",
                 "toolCallId": "call_01_ZEBBXmezgTQv14xxU7ix4408"
               }
@@ -503,6 +505,7 @@
                 "taskId": "a592c37246c8dce1e",
                 "taskType": "agent",
                 "nativeType": "local_agent",
+                "subagentType": "general-purpose",
                 "description": "OAR_TASK_TARGET",
                 "toolCallId": "call_00_jSNe0c0qdhZtyvPPXTLF1409"
               }
@@ -728,6 +731,7 @@
                 "taskId": "general-purpose-spawn",
                 "taskType": "agent",
                 "nativeType": "general-purpose",
+                "subagentType": "general-purpose",
                 "toolCallId": "spawn",
                 "description": "Qwen native child"
               }

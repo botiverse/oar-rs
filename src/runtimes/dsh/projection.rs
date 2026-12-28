@@ -218,6 +218,8 @@ impl DshProjection {
                 let task_id = key(d, "jobId").into();
                 if ty == "job/registered" {
                     events.push(E::TaskStarted {
+                        subagent_type: None,
+                        child_agent_path: None,
                         task_id,
                         task_type: if matches!(key(d, "kind"), "bash" | "pwsh") {
                             TaskType::Shell
@@ -415,6 +417,8 @@ impl Projector for DshProjection {
                 if let Some(task_id) = text(&info, "runId") {
                     if channel == "subagent/start" {
                         events.push(E::TaskStarted {
+                            subagent_type: None,
+                            child_agent_path: None,
                             task_id,
                             task_type: TaskType::Agent,
                             native_type: text(&info, "provider"),
