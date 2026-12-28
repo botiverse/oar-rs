@@ -175,6 +175,18 @@ impl SessionView {
             None
         }
     }
+    pub(super) fn upsert_request(&mut self, entry: PendingRequest) {
+        match self
+            .pending_requests
+            .iter_mut()
+            .find(|r| r.request_id == entry.request_id)
+        {
+            Some(prev) => *prev = entry,
+            None => self.pending_requests.push(entry),
+        }
+    }
+    /// IDs can be reused within a turn, even within a section. Update only the
+    /// newest occurrence.
     pub(super) fn update_request(&mut self, id: &str, answer: Option<bool>, raw: Option<Value>) {
         if answer.is_some() {
             self.pending_requests.retain(|r| r.request_id != id)
@@ -183,7 +195,11 @@ impl SessionView {
             let Some(sections) = message.sections_mut() else {
                 continue;
             };
-            for part in sections.iter_mut().flat_map(|s| &mut s.parts) {
+            for part in sections
+                .iter_mut()
+                .rev()
+                .flat_map(|s| s.parts.iter_mut().rev())
+            {
                 if let ViewPart::AppRequest {
                     request_id,
                     body,
@@ -230,15 +246,7 @@ impl SessionView {
                     seq: r.seq,
                     body: Some(raw.clone()),
                 };
-                if let Some(prev) = self
-                    .pending_requests
-                    .iter_mut()
-                    .find(|v| v.request_id == *id)
-                {
-                    *prev = entry
-                } else {
-                    self.pending_requests.push(entry)
-                }
+                self.upsert_request(entry);
                 self.update_request(id, None, Some(raw))
             }
             Record::Request {

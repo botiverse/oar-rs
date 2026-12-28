@@ -2,6 +2,7 @@
 //! can issue another control while the projector is delivering a record.
 use super::super::host_requests;
 use super::*;
+use indexmap::IndexMap;
 use parking_lot::MutexGuard;
 use std::collections::VecDeque;
 
@@ -32,7 +33,7 @@ struct State {
     approvals: Option<Box<Approvals>>,
     // Entries are created on publication. None means answered, in flight or
     // withdrawn, as distinct from an ID that has never been a question.
-    questions: HashMap<String, Option<Arc<Question>>>,
+    questions: IndexMap<String, Option<Arc<Question>>>,
     // Stream-json has no thread ID on control callbacks. Keep the projected
     // path until the matching answer or withdrawal, including pre-bind frames.
     stream_requests: Option<HashMap<String, StreamRequest>>,
@@ -429,6 +430,21 @@ impl State {
             .approvals
             .as_mut()
             .map_or_else(Vec::new, |a| a.observe(root, p, events));
+        // Stream-json has no message of its own for a question the turn left.
+        if self.stream_requests.is_some()
+            && p.at.agent_path.is_empty()
+            && events
+                .iter()
+                .any(|e| matches!(e, EventBody::TurnEnded { .. }))
+        {
+            for (id, slot) in &mut self.questions {
+                if slot.take().is_some() {
+                    events.push(EventBody::AppRequestCancelled {
+                        request_id: id.clone(),
+                    })
+                }
+            }
+        }
         if let Some(requests) = &mut self.stream_requests {
             if p.native["type"] == "control_request"
                 && let Some(id) = p.native["request_id"].as_str()

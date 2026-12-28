@@ -227,20 +227,14 @@ impl SessionView {
                 self.open_turn = -1
             }
             E::AppRequest { request_id, ty } => {
-                if !self
-                    .pending_requests
-                    .iter()
-                    .any(|p| p.request_id == *request_id)
-                {
-                    self.pending_requests.push(PendingRequest {
-                        request_id: request_id.clone(),
-                        ty: ty.clone(),
-                        session_id: e.session_id.clone(),
-                        agent_path: e.agent_path.clone(),
-                        seq: e.seq,
-                        body: None,
-                    })
-                }
+                self.upsert_request(PendingRequest {
+                    request_id: request_id.clone(),
+                    ty: ty.clone(),
+                    session_id: e.session_id.clone(),
+                    agent_path: e.agent_path.clone(),
+                    seq: e.seq,
+                    body: None,
+                });
                 self.lane(e, stream).push(P::AppRequest {
                     request_id: request_id.clone(),
                     ty: ty.clone(),

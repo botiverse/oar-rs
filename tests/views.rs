@@ -387,3 +387,108 @@ fn a_handled_extension_releases_only_its_own_reservation() {
         }
     }
 }
+
+#[test]
+fn a_reused_request_id_keeps_both_requests_and_their_own_outcomes() {
+    for (turn, path) in [
+        (true, vec![]),
+        (true, vec!["child".to_owned()]),
+        (false, vec![]),
+    ] {
+        let k = SessionKernel::new("root");
+        let ask = |ty: &str, native: Value, agent_path: &[String]| {
+            k.request_at(
+                "7",
+                RequestDirection::ToApp,
+                RequestBody::Native {
+                    ty: ty.into(),
+                    native,
+                },
+                RecordAt {
+                    agent_path: agent_path.to_vec(),
+                    ..Default::default()
+                },
+            )
+        };
+        if turn {
+            k.request(RequestBody::Prompt("hello".into()));
+        }
+        ask(
+            "item/commandExecution/requestApproval",
+            json!({"command":"echo first"}),
+            &[],
+        );
+        k.respond("7", ResponseBody::Answered { native: json!({}) });
+        let prompt = json!({"questions":[{"id":"q","question":"Which color?"}]});
+        let latest = ask("item/tool/requestUserInput", prompt.clone(), &path);
+        let waiting = view_of(&k.records(), "test", Some("root"));
+        k.frame(FrameBody::new(
+            "serverRequest/resolved",
+            json!({"requestId":"7"}),
+            vec![EventBody::AppRequestCancelled {
+                request_id: "7".into(),
+            }],
+        ));
+        let done = view_of(&k.records(), "test", Some("root"));
+
+        assert_eq!(waiting.pending_requests.len(), 1);
+        let pending = &waiting.pending_requests[0];
+        assert_eq!(pending.seq, latest.seq);
+        assert_eq!(pending.ty, "item/tool/requestUserInput");
+        assert_eq!(pending.agent_path, path);
+        assert_eq!(pending.body.as_ref(), Some(&prompt));
+        assert!(done.pending_requests.is_empty());
+        let shown: Vec<_> = done
+            .messages
+            .iter()
+            .flat_map(ViewMessage::sections)
+            .flat_map(|s| &s.parts)
+            .filter_map(|p| match p {
+                ViewPart::AppRequest {
+                    ty,
+                    answered,
+                    cancelled,
+                    body,
+                    ..
+                } => Some((
+                    app_request_text(ty, body.as_ref().unwrap()).unwrap(),
+                    *answered,
+                    *cancelled,
+                )),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(
+            shown,
+            [
+                ("echo first".to_owned(), true, None),
+                ("Which color?".to_owned(), false, Some(true))
+            ],
+            "turn {turn}, path {path:?}"
+        );
+    }
+}
+
+#[test]
+fn events_alone_show_the_request_that_took_over_an_id() {
+    let k = SessionKernel::new("root");
+    for ty in ["approval/request", "userInput/request"] {
+        k.request_at(
+            "7",
+            RequestDirection::ToApp,
+            RequestBody::Native {
+                ty: ty.into(),
+                native: json!({}),
+            },
+            RecordAt::default(),
+        );
+    }
+    let mut view = initial_session_view(Some("root"));
+    for record in k.records() {
+        for event in events_of(&record) {
+            reduce_session_view_event(&mut view, &event, "test");
+        }
+    }
+    assert_eq!(view.pending_requests.len(), 1);
+    assert_eq!(view.pending_requests[0].ty, "userInput/request");
+}
