@@ -903,6 +903,7 @@ impl Session {
                             request_id: target,
                             outcome,
                             reason,
+                            ..
                         } = e
                         {
                             if trigger.as_deref().is_some_and(|t| t != "manual")

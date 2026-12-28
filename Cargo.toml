@@ -199,6 +199,10 @@ name = "codex_replay"
 required-features = ["sdk"]
 
 [[test]]
+name = "compaction_size"
+required-features = ["sdk"]
+
+[[test]]
 name = "cursor"
 required-features = ["sdk"]
 

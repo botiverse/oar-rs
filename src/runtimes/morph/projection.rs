@@ -111,6 +111,8 @@ impl Task {
                 outcome: CompactionResult::Failed,
                 request_id: None,
                 reason: first_string(v, &["error", "reason"]),
+                tokens_before: None,
+                tokens_after: None,
             },
             "steer_applied" => E::UserMessage {
                 input: output?,

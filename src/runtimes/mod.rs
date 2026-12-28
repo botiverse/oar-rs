@@ -152,6 +152,14 @@ pub(crate) fn reasoning(value: Option<String>, message_id: Option<String>) -> Ev
         },
     }
 }
+/// A native count of the whole context, for a compaction's sizes. Kimi writes 0 for a
+/// size it did not keep, and no compaction starts from or leaves nothing.
+pub(crate) fn context_tokens(value: &Value) -> Option<u64> {
+    value
+        .as_f64()
+        .filter(|n| n.is_finite() && *n > 0.)
+        .map(|n| n.round() as u64)
+}
 pub(crate) fn compact_end(outcome: CompactionResult, request_id: Option<String>) -> EventBody {
     EventBody::CompactionEnded {
         compaction_id: None,
@@ -159,6 +167,8 @@ pub(crate) fn compact_end(outcome: CompactionResult, request_id: Option<String>)
         trigger: None,
         reason: None,
         request_id,
+        tokens_before: None,
+        tokens_after: None,
     }
 }
 pub(crate) fn task_end(task_id: String, status: TaskEndStatus) -> EventBody {

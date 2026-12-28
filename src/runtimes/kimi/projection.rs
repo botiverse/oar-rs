@@ -439,6 +439,8 @@ impl KapProjection {
                         request_id: None,
                         outcome,
                         reason: text(&item["error"], "message"),
+                        tokens_before: context_tokens(&item["tokens_before"]),
+                        tokens_after: context_tokens(&item["tokens_after"]),
                     })
                 }
             }
@@ -480,6 +482,8 @@ impl KapProjection {
             request_id: None,
             outcome: CompactionResult::Aborted,
             reason: None,
+            tokens_before: None,
+            tokens_after: None,
         })
     }
     pub fn fold(&mut self, v: Value) -> KapFrame {

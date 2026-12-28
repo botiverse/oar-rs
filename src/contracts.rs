@@ -376,6 +376,12 @@ pub enum EventBody {
         reason: Option<String>,
         #[serde(skip_serializing_if = "Option::is_none")]
         request_id: Option<String>,
+        /// The runtime's own measure or estimate of the whole context around the
+        /// compaction. Absent where it gives none or counts only the kept messages.
+        #[serde(skip_serializing_if = "Option::is_none")]
+        tokens_before: Option<u64>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        tokens_after: Option<u64>,
     },
     Retry {
         attempt: u64,
