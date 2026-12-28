@@ -172,6 +172,9 @@ pub struct SessionOptions {
     pub resume: Option<String>,
     pub fork: Option<SessionFork>,
     pub resume_cwd_page_timeout_ms: Option<u64>,
+    /// Limit for each native readback while a session opens, in positive integer
+    /// milliseconds within the signed 32-bit timer range. Omitted: the adapter's default.
+    pub open_readback_timeout_ms: Option<u64>,
     pub retained_bytes: Option<usize>,
     pub model_requests: Option<String>,
     pub ephemeral: Option<bool>,
@@ -230,6 +233,7 @@ impl SessionOptions {
             resume: None,
             fork: None,
             resume_cwd_page_timeout_ms: None,
+            open_readback_timeout_ms: None,
             retained_bytes: None,
             model_requests: None,
             ephemeral: None,
@@ -319,14 +323,24 @@ impl SessionOptions {
         if self.fork.is_some() && self.resume.is_none() {
             return Err(Error::unsupported("fork", "fork requires resume"));
         }
-        if self
-            .resume_cwd_page_timeout_ms
-            .is_some_and(|t| t == 0 || t > i32::MAX as u64)
-        {
-            return Err(Error::unsupported(
+        for (option, limit, what) in [
+            (
                 "resumeCwdPageTimeoutMs",
-                "page timeout must be a positive timer interval",
-            ));
+                self.resume_cwd_page_timeout_ms,
+                "page",
+            ),
+            (
+                "openReadbackTimeoutMs",
+                self.open_readback_timeout_ms,
+                "open readback",
+            ),
+        ] {
+            if limit.is_some_and(|t| t == 0 || t > i32::MAX as u64) {
+                return Err(Error::unsupported(
+                    option,
+                    format!("{what} timeout must be a positive timer interval"),
+                ));
+            }
         }
         if self
             .resume

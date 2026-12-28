@@ -182,7 +182,7 @@ impl NativeError {
         }
     }
 }
-type Reply = std::result::Result<Value, NativeError>;
+pub(super) type Reply = std::result::Result<Value, NativeError>;
 pub(super) struct AwaitingReply<'a> {
     wire: &'a Wire,
     key: String,

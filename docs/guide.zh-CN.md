@@ -15,6 +15,10 @@
 
 关闭空闲的 Claude 会话时，OAR 会关闭标准输入，让 `SessionEnd` 钩子跑完。在 POSIX 系统上，关闭仍在执行任务的 Claude 会话时，OAR 还会向运行时所在进程组发送 SIGTERM。若宿主意外退出，守护进程也会向该进程组发送 SIGTERM 并遵循相同的等待上限。Windows 通过 Job Object 在宿主退出时清理进程。强制停止后，OAR 最多再等 5 秒确认清理结果。
 
+## 机器繁忙时放宽打开会话的等待
+
+Claude、Qwen 和 Qoder 在会话打开前要先答复几个控制请求。默认每个最多等 30 秒，Qoder 的握手为 60 秒。机器繁忙、答复偏慢时，可用 `SessionOptions::open_readback_timeout_ms` 替换这些时限。超时后打开仍会失败，进程也会停止。其他内置运行时会拒绝这个选项。
+
 ## 在回合之间切换 Codex 设置
 
 Codex app-server 0.133.0 及以上版本支持在同一会话中切换模型和推理强度。等当前回合结束后，用 `session.features().configure` 检查当前版本是否支持。

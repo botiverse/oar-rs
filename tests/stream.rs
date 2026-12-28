@@ -1,5 +1,4 @@
 use oar::runtimes::stream::*;
-#[cfg(unix)]
 use oar::*;
 use serde_json::{Value, json};
 #[test]
@@ -296,5 +295,106 @@ exit 1
         "eyJexample",
     ] {
         assert!(!err.contains(fragment));
+    }
+}
+
+/// Hold one readback and see when the open stops waiting for it. The clock is
+/// paused and only moves once the worker has the request, so nothing here waits.
+#[cfg(unix)]
+async fn held_open(
+    name: &str,
+    version: &str,
+    method: &str,
+    budget: Option<u64>,
+) -> (Result<Session>, u64) {
+    let d = tempfile::tempdir().unwrap();
+    let i = runtime_fixture(d.path(), version);
+    let mut o = SessionOptions::new(d.path())
+        .env("TEST_OAR_ENGINE", name)
+        .env("TEST_OAR_HOLD", method)
+        .env("HOME", d.path().to_string_lossy())
+        .effort("high");
+    o.open_readback_timeout_ms = budget;
+    if name == "claude" {
+        o = o.resume(new_id());
+    }
+    if method == "daemon.get_models" {
+        o = o.model("other");
+    }
+    let held = d.path().join("held");
+    // Tokio does not advance a paused clock while a blocking task runs.
+    let arrived = tokio::task::spawn_blocking(move || {
+        let since = std::time::Instant::now();
+        while !held.exists() && since.elapsed().as_secs() < 30 {
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+        held.exists()
+    });
+    let since = tokio::time::Instant::now();
+    let session = runtime(name).unwrap().session(&i, o).await;
+    assert!(arrived.await.unwrap(), "{name} never got {method}");
+    (session, since.elapsed().as_secs())
+}
+#[cfg(unix)]
+#[tokio::test(start_paused = true)]
+async fn open_readbacks_wait_for_the_host_budget() {
+    for (name, version, method, default) in [
+        ("claude", "2.1.350", "initialize", 30),
+        ("claude", "2.1.350", "get_settings", 30),
+        ("claude", "2.1.350", "get_status", 30),
+        ("claude", "2.1.350", "get_usage", 30),
+        ("qwen", "0.26.0", "initialize", 30),
+        ("qoder", "1.1.79", "initialize", 60),
+        ("qoder", "1.1.82", "daemon.initialize", 60),
+        ("qoder", "1.1.82", "daemon.open_session", 60),
+        ("qoder", "1.1.82", "initialize", 60),
+        ("qoder", "1.1.82", "daemon.get_models", 30),
+        ("qoder", "1.1.82", "get_settings", 30),
+    ] {
+        for (budget, expected) in [(None, default), (Some(120_000), 120)] {
+            let (session, waited) = held_open(name, version, method, budget).await;
+            // Closing the worker afterwards can add a grace period of its own.
+            assert!(
+                (expected..expected + 25).contains(&waited),
+                "{name} {version} {method} {budget:?}: {waited} s"
+            );
+            // A missing usage baseline is the one answer an open can do without.
+            assert_eq!(session.is_ok(), method == "get_usage", "{name} {method}");
+            if let Ok(s) = session {
+                // The worker needs real time to exit.
+                tokio::time::resume();
+                s.dispose().await.unwrap();
+                tokio::time::pause();
+            }
+        }
+    }
+}
+#[test]
+fn open_readback_budget_is_a_timer_interval_only_stream_adapters_take() {
+    let mut o = SessionOptions::default();
+    for (ms, valid) in [
+        (0, false),
+        (1, true),
+        (i32::MAX as u64, true),
+        (i32::MAX as u64 + 1, false),
+    ] {
+        o.open_readback_timeout_ms = Some(ms);
+        assert_eq!(o.validate().is_ok(), valid, "{ms}");
+    }
+    o.open_readback_timeout_ms = Some(60_000);
+    for (id, rt) in &catalog().runtimes {
+        for cap in
+            std::iter::once(&rt.capabilities).chain(rt.versions.iter().map(|v| &v.capabilities))
+        {
+            let refused = matches!(
+                cap.validate(&o),
+                Err(Error::UnsupportedOption { option, .. }) if option == "openReadbackTimeoutMs"
+            );
+            assert_eq!(
+                refused,
+                !matches!(id.as_str(), "claude" | "qwen" | "qoder"),
+                "{id}"
+            );
+        }
     }
 }

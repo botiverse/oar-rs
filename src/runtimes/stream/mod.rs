@@ -1,6 +1,6 @@
 //! Native stream-json adapters. Partial message state is isolated by agent path.
 use super::{
-    wire::{Codec, Wire, WireOptions},
+    wire::{Codec, Reply, Wire, WireOptions},
     *,
 };
 use crate::process::Launch;
@@ -93,6 +93,24 @@ fn qoder_auth(o: &SessionOptions, redactor: &Redactor) -> Result<Value> {
     }
     Ok(json!({"type":"qodercli"}))
 }
+/// Qoder initializes its built-in plugins on every open; native starts reach 25 s.
+const QODER_HANDSHAKE: Duration = Duration::from_secs(60);
+/// A native readback the open waits for, within the host's budget when it set one.
+async fn readback(w: &Wire, o: &SessionOptions, method: &str, params: Value) -> Reply {
+    readback_within(w, o, method, params, Duration::from_secs(30)).await
+}
+async fn readback_within(
+    w: &Wire,
+    o: &SessionOptions,
+    method: &str,
+    params: Value,
+    default: Duration,
+) -> Reply {
+    let budget = o
+        .open_readback_timeout_ms
+        .map_or(default, Duration::from_millis);
+    w.request(method, params, false, None, budget).await
+}
 async fn qoder_daemon(
     w: &Wire,
     id: &str,
@@ -100,7 +118,7 @@ async fn qoder_daemon(
     o: &SessionOptions,
     k: &SessionKernel,
 ) -> Result<()> {
-    let init=w.call("daemon.initialize",json!({"daemon_protocol_version":2,"sdk_version":"oar","capabilities":["multi_session_v2","daemon_queries_v1"],"auth":qoder_auth(o,k.redactor())?})).await?;
+    let init=readback_within(w,o,"daemon.initialize",json!({"daemon_protocol_version":2,"sdk_version":"oar","capabilities":["multi_session_v2","daemon_queries_v1"],"auth":qoder_auth(o,k.redactor())?}),QODER_HANDSHAKE).await?;
     let data = payload(&init);
     if data["daemon_protocol_version"] != 2
         || !["multi_session_v2", "daemon_queries_v1"]
@@ -109,12 +127,14 @@ async fn qoder_daemon(
     {
         return Err(Error::protocol("Qoder did not confirm daemon protocol v2"));
     }
-    let opened = w
-        .call(
-            "daemon.open_session",
-            json!({"worker_args":args,"cwd":std::path::absolute(&o.cwd)?}),
-        )
-        .await?;
+    let opened = readback_within(
+        w,
+        o,
+        "daemon.open_session",
+        json!({"worker_args":args,"cwd":std::path::absolute(&o.cwd)?}),
+        QODER_HANDSHAKE,
+    )
+    .await?;
     if opened["session_id"] != id {
         return Err(Error::protocol(
             "Qoder daemon did not confirm session identity",
@@ -135,15 +155,20 @@ pub(crate) fn qoder_model_name(m: &Value, all: &[Value], provider: bool) -> Opti
     }
     Some(name)
 }
-async fn qoder_model(w: &Wire, k: &SessionKernel, model: &str, provider: bool) -> Result<()> {
+async fn qoder_model(
+    w: &Wire,
+    k: &SessionKernel,
+    o: &SessionOptions,
+    model: &str,
+    provider: bool,
+) -> Result<()> {
     let current = model_of(&k.records(), Some(k.id())).value;
     if current.as_deref() == Some(model) && !provider {
         return Ok(());
     }
     let mut selectors = None;
     for strategy in ["cache", "live"] {
-        let answer = w
-            .call("get_models", json!({"fetchStrategy":strategy}))
+        let answer = readback(w, o, "get_models", json!({"fetchStrategy":strategy}))
             .await
             .map_err(|e| {
                 if e.exited {
@@ -331,7 +356,7 @@ pub(super) async fn connect(
                     wire.bind(kernel.clone(), projection);
                     let mut params = json!({"mcpServers":mcp_config(&o.mcp_servers,true)});
                     set(&mut params, "effort", o.effort.as_ref());
-                    let reply = wire.call("initialize", params).await?;
+                    let reply = readback(&wire, o, "initialize", params).await?;
                     let data = payload(&reply);
                     if data["session_id"] != id {
                         return Err(Error::protocol("Qwen initialized a different session"));
@@ -362,22 +387,23 @@ pub(super) async fn connect(
                     if let Some(args) = &prepared.daemon {
                         qoder_daemon(&wire, &id, args, o, &kernel).await?
                     }
-                    init = payload(&wire.call("initialize", json!({})).await?).clone();
+                    init = payload(&readback_within(&wire, o, "initialize", json!({}), QODER_HANDSHAKE).await?).clone();
                     if let Some(model) = &o.model {
                         qoder_model(
                             &wire,
                             &kernel,
+                            o,
                             model,
                             version_at_least(ins.version(), "1.1.82"),
                         )
                         .await?
                     }
-                    let reply = wire.call("get_settings", json!({})).await?;
+                    let reply = readback(&wire, o, "get_settings", json!({})).await?;
                     settings(&kernel, reply, o)?;
                 }
                 _ => {
                     if o.resume.is_some() {
-                        match wire.call("initialize", json!({})).await {
+                        match readback(&wire, o, "initialize", json!({})).await {
                             Ok(reply) => init = payload(&reply).clone(),
                             Err(e) => {
                                 wire.bind(kernel.clone(), projection);
@@ -400,7 +426,7 @@ pub(super) async fn connect(
                     }
                     let mut answer = None;
                     if o.effort.is_some() || o.model_requests.is_some() {
-                        let got = wire.call("get_settings", json!({})).await?;
+                        let got = readback(&wire, o, "get_settings", json!({})).await?;
                         if let Some(dir) = &prepared.requests {
                             let expected = format!("file:{}", dir.path().display());
                             let data = payload(&got);
@@ -419,7 +445,7 @@ pub(super) async fn connect(
                             || o.model_requests.is_some()
                             || !o.mcp_servers.is_empty())
                     {
-                        init = payload(&wire.call("initialize", json!({})).await?).clone()
+                        init = payload(&readback(&wire, o, "initialize", json!({})).await?).clone()
                     }
                     if let Some(tier) = &o.service_tier {
                         let fast = key(&init, "fast_mode_state");
@@ -435,7 +461,7 @@ pub(super) async fn connect(
                         }
                     }
                     if o.resume.is_some() {
-                        let status = wire.call("get_status", json!({})).await?;
+                        let status = readback(&wire, o, "get_status", json!({})).await?;
                         if !list(&payload(&status)["sections"])
                             .iter()
                             .flat_map(|s| list(&s["rows"]))
@@ -445,7 +471,7 @@ pub(super) async fn connect(
                                 "Claude did not confirm the resumed session ID",
                             ));
                         }
-                        if let Ok(usage) = wire.call("get_usage", json!({"skip_behaviors":true})).await {
+                        if let Ok(usage) = readback(&wire, o, "get_usage", json!({"skip_behaviors":true})).await {
                             projection.set_baseline(&payload(&usage)["session"]["model_usage"])
                         }
                     }
