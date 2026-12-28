@@ -100,13 +100,18 @@ async fn kap_a_failed_compaction_says_why_and_ends_once() {
         "{outcome:?}"
     );
     assert_eq!(prompt(&s, "next").await.text(), "reply:next");
-    let ends = s
+    // One start, from the agent's state, and one end, although a notice follows the item.
+    let compaction: Vec<_> = s
         .records()
         .iter()
         .flat_map(|r| r.events().to_vec())
-        .filter(|e| matches!(e, EventBody::CompactionEnded { .. }))
-        .count();
-    assert_eq!(ends, 1);
+        .filter_map(|e| match e {
+            EventBody::CompactionStarted { compaction_id, .. } => Some((false, compaction_id)),
+            EventBody::CompactionEnded { compaction_id, .. } => Some((true, compaction_id)),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(compaction, [(false, None), (true, Some("cmp-1".into()))]);
     s.dispose().await.unwrap();
 }
 #[tokio::test]

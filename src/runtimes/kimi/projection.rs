@@ -23,6 +23,9 @@ pub struct KapProjection {
     compacted: HashSet<String>,
     /// Agents whose failed compaction item still awaits its `compaction.cancelled` notice.
     compaction_failed: HashSet<Vec<String>>,
+    /// By agent path: the `compacting_started_at` whose start was reported, and
+    /// whether its item or notice arrived.
+    compaction_live: HashMap<Vec<String>, (String, bool)>,
     tasks: HashSet<String>,
     done: HashSet<String>,
     seen: HashSet<String>,
@@ -413,12 +416,16 @@ impl KapProjection {
                 })
             }
             "system" if item["kind"] == "compaction" => {
+                let live = self.start_reported(path, item["created_at"].as_str());
+                if live && !start {
+                    self.end_live_compaction(path)
+                }
                 let mut l = self.live.lock();
                 let trigger = Some(
                     text(item, "trigger")
                         .unwrap_or_else(|| if l.compact { "manual" } else { "auto" }.into()),
                 );
-                if self.compactions.insert(id.clone()) {
+                if self.compactions.insert(id.clone()) && !live {
                     ev.push(E::CompactionStarted {
                         compaction_id: Some(id.clone()),
                         trigger: trigger.clone(),
@@ -445,6 +452,44 @@ impl KapProjection {
             _ => {}
         }
     }
+    /// Kimi announces a compaction only through `compacting` in the agent's state.
+    /// Its item, which has the id, comes at the end. The state is sent again when
+    /// other fields change, so `compacting_started_at` tells one from the next.
+    fn compacting_state(&mut self, path: &[String], v: &Value, ev: &mut Vec<E>) {
+        if v["compacting"] != true {
+            return;
+        }
+        // A failed item without a notice must not swallow the notice of the next compaction.
+        self.compaction_failed.remove(path);
+        let Some(at) = text(v, "compacting_started_at") else {
+            return;
+        };
+        if self
+            .compaction_live
+            .get(path)
+            .is_some_and(|(seen, _)| *seen == at)
+        {
+            return;
+        }
+        self.compaction_live.insert(path.to_vec(), (at, false));
+        let manual = path.is_empty() && self.live.lock().compact;
+        ev.push(E::CompactionStarted {
+            compaction_id: None,
+            trigger: Some(if manual { "manual" } else { "auto" }.into()),
+        })
+    }
+    /// Whether the agent's state already reported this compaction's start. An item
+    /// older than that start is from a snapshot. Kimi writes both times in one format.
+    fn start_reported(&self, path: &[String], item_at: Option<&str>) -> bool {
+        self.compaction_live
+            .get(path)
+            .is_some_and(|(at, ended)| !ended && item_at.is_none_or(|item| item >= at.as_str()))
+    }
+    fn end_live_compaction(&mut self, path: &[String]) {
+        if let Some((_, ended)) = self.compaction_live.get_mut(path) {
+            *ended = true
+        }
+    }
     /// Remembers a failed item until its notice. Only for live frames: an item in a
     /// `turns` snapshot has no notice to come. Any other live item starts afresh.
     fn track_failed_compaction(&mut self, path: &[String], item: &Value, ended: bool) {
@@ -469,11 +514,15 @@ impl KapProjection {
         if manual {
             l.compacted()
         }
+        drop(l);
         let trigger = Some(if manual { "manual" } else { "auto" }.to_owned());
-        ev.push(E::CompactionStarted {
-            compaction_id: None,
-            trigger: trigger.clone(),
-        });
+        if !self.start_reported(path, None) {
+            ev.push(E::CompactionStarted {
+                compaction_id: None,
+                trigger: trigger.clone(),
+            })
+        }
+        self.end_live_compaction(path);
         ev.push(E::CompactionEnded {
             compaction_id: None,
             trigger,
@@ -507,10 +556,6 @@ impl KapProjection {
         let mut interaction = None;
         match ty {
             "agent" => {
-                // A failed item without a notice must not swallow the notice of the next compaction.
-                if v["compacting"] == true {
-                    self.compaction_failed.remove(&path);
-                }
                 if let Some(model) = first_string(&v, &["model"])
                     && self.models.get(agent) != Some(&model)
                 {
@@ -529,6 +574,7 @@ impl KapProjection {
                 {
                     ev.push(E::Effort { effort: None })
                 }
+                self.compacting_state(&path, &v, &mut ev)
             }
             "context" => {
                 if let Some(n) = v["context_tokens"].as_i64() {
@@ -720,5 +766,59 @@ mod tests {
                 ]
             ));
         }
+    }
+    fn compactions(frames: impl IntoIterator<Item = Value>) -> Vec<Value> {
+        let mut p = KapProjection::default();
+        frames
+            .into_iter()
+            .map(|frame| {
+                let mut events = p.fold(frame).body.events;
+                events.retain(|e| {
+                    matches!(e, E::CompactionStarted { .. } | E::CompactionEnded { .. })
+                });
+                json!(events)
+            })
+            .collect()
+    }
+    fn state(compacting: bool, at: Option<&str>) -> Value {
+        json!({"type":"agent","agent_id":"a","compacting":compacting,"compacting_started_at":at})
+    }
+    fn ended(id: &str, at: &str) -> Value {
+        json!({"type":"system","kind":"compaction","item_id":id,"status":"ended","outcome":"completed","trigger":"auto","created_at":at})
+    }
+    fn live_end(id: &str, at: &str) -> Value {
+        json!({"type":"item.ended","agent_id":"a","turn_id":"t","item":ended(id, at)})
+    }
+    const START: &str = "2026-12-28T04:21:17.577Z";
+    const END: &str = "2026-12-28T04:21:47.703Z";
+    #[test]
+    fn a_compaction_starts_when_the_agents_state_says_so() {
+        let start = json!({"kind":"compaction_started","trigger":"auto"});
+        let end = json!({"kind":"compaction_ended","compactionId":"c","outcome":"completed","trigger":"auto"});
+        let next = state(true, Some("2026-12-28T04:25:00.000Z"));
+        assert_eq!(
+            compactions([
+                state(true, Some(START)),
+                state(true, Some(START)),
+                live_end("c", END),
+                state(false, None),
+                next
+            ]),
+            [
+                json!([start]),
+                json!([]),
+                json!([end]),
+                json!([]),
+                json!([start])
+            ]
+        );
+        // Too short for the agent's state to say it: the item still gives a start.
+        let short = json!({"kind":"compaction_started","compactionId":"c","trigger":"auto"});
+        assert_eq!(compactions([live_end("c", END)]), [json!([short, end])]);
+        // An older compaction in a snapshot does not take the running one's start.
+        let old = json!({"type":"turns","agent_id":"a","turns":[{"turn_id":"t","kind":"agent","status":"ended","outcome":"completed","items":[ended("old", "2026-12-28T04:00:00.000Z")]}]});
+        let events = compactions([state(true, Some(START)), old, live_end("c", END)]);
+        assert_eq!(events[1][0]["compactionId"], "old");
+        assert_eq!(events[2], json!([end]));
     }
 }
