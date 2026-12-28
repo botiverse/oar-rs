@@ -299,7 +299,8 @@ impl KapProjection {
             return;
         };
         let kind = key(item, "type");
-        if kind != "system" && (self.history.contains(turn) || self.system.contains(turn)) {
+        // A compaction lives in a system turn, so only its own items pass in a live one.
+        if self.history.contains(turn) || kind != "system" && self.system.contains(turn) {
             return;
         }
         match kind {
@@ -416,15 +417,21 @@ impl KapProjection {
                 })
             }
             "system" if item["kind"] == "compaction" => {
-                let live = self.start_reported(path, item["created_at"].as_str());
+                let at = item["created_at"].as_str();
+                let live = self.start_reported(path, at);
+                let older = !live && self.start_reported(path, None);
                 if live && !start {
                     self.end_live_compaction(path)
                 }
                 let mut l = self.live.lock();
-                let trigger = Some(
-                    text(item, "trigger")
-                        .unwrap_or_else(|| if l.compact { "manual" } else { "auto" }.into()),
-                );
+                let trigger = Some(first_string(item, &["trigger"]).unwrap_or_else(|| {
+                    if path.is_empty() && l.compact && !older {
+                        "manual"
+                    } else {
+                        "auto"
+                    }
+                    .into()
+                }));
                 if self.compactions.insert(id.clone()) && !live {
                     ev.push(E::CompactionStarted {
                         compaction_id: Some(id.clone()),
@@ -436,7 +443,7 @@ impl KapProjection {
                         l.compacted()
                     }
                     let outcome = match key(item, "outcome") {
-                        "interrupted" => CompactionResult::Aborted,
+                        "interrupted" | "cancelled" | "canceled" => CompactionResult::Aborted,
                         "failed" => CompactionResult::Failed,
                         _ => CompactionResult::Completed,
                     };
@@ -491,12 +498,17 @@ impl KapProjection {
         }
     }
     /// Remembers a failed item until its notice. Only for live frames: an item in a
-    /// `turns` snapshot has no notice to come. Any other live item starts afresh.
-    fn track_failed_compaction(&mut self, path: &[String], item: &Value, ended: bool) {
-        if item["kind"] != "compaction" {
+    /// `turns` snapshot has no notice to come. Any other live item starts afresh,
+    /// except one that repeats what the projection already has.
+    fn track_failed_compaction(&mut self, path: &[String], turn: &str, item: &Value, ended: bool) {
+        let compaction = item["type"] == "system" && item["kind"] == "compaction";
+        if self.history.contains(turn)
+            || item["type"] != "system" && self.system.contains(turn)
+            || compaction && self.compacted.contains(key(item, "item_id"))
+        {
             return;
         }
-        if ended && item["outcome"] == "failed" {
+        if compaction && ended && item["outcome"] == "failed" {
             self.compaction_failed.insert(path.to_vec());
         } else {
             self.compaction_failed.remove(path);
@@ -651,15 +663,19 @@ impl KapProjection {
                 }
             }
             "turn.started" | "turn.ended" => {
-                span = self
-                    .turn(agent, &v["turn"], ty == "turn.started", &mut ev)
-                    .or(span)
+                let start = ty == "turn.started";
+                let changed = self.turn(agent, &v["turn"], start, &mut ev);
+                if start && changed.is_some() {
+                    self.compaction_failed.remove(&path);
+                }
+                span = changed.or(span)
             }
             "turn.updated" => self.update(agent, turn, &v, &mut ev),
             "notice" if v["code"] == "compaction.cancelled" => {
                 self.compaction_cancelled(&path, &mut ev)
             }
             "item.started" | "item.ended" => {
+                self.track_failed_compaction(&path, turn, &v["item"], ty == "item.ended");
                 self.item(
                     &path,
                     turn,
@@ -667,8 +683,7 @@ impl KapProjection {
                     ty == "item.started",
                     &mut ev,
                     &mut subscribe,
-                );
-                self.track_failed_compaction(&path, &v["item"], ty == "item.ended")
+                )
             }
             "item.updated" if !self.history.contains(turn) => {
                 if let Some(id) = text(&v, "item_id") {
@@ -820,5 +835,73 @@ mod tests {
         let events = compactions([state(true, Some(START)), old, live_end("c", END)]);
         assert_eq!(events[1][0]["compactionId"], "old");
         assert_eq!(events[2], json!([end]));
+    }
+    fn root(id: &str, outcome: &str) -> Value {
+        json!({"type":"item.ended","agent_id":"main","turn_id":"t","item":{"type":"system","kind":"compaction","item_id":id,"status":"ended","outcome":outcome,"trigger":"manual"}})
+    }
+    fn events(p: &mut KapProjection, frame: Value) -> Value {
+        json!(p.fold(frame).body.events)
+    }
+    fn cancelled(p: &mut KapProjection) -> Value {
+        events(
+            p,
+            json!({"type":"notice","agent_id":"main","code":"compaction.cancelled"}),
+        )
+    }
+    #[test]
+    fn only_the_root_compaction_that_is_running_is_manual() {
+        let mut p = KapProjection::default();
+        p.fold(json!({"type":"turns","agent_id":"main","turns":[]}));
+        p.live.lock().compact = true;
+        let child = json!({"type":"system","kind":"compaction","item_id":"c","status":"ended","outcome":"completed","trigger":""});
+        let got = events(
+            &mut p,
+            json!({"type":"item.ended","agent_id":"a","turn_id":"t","item":child}),
+        );
+        assert_eq!(got[1]["trigger"], "auto");
+        p.fold(json!({"type":"agent","agent_id":"main","compacting":true,"compacting_started_at":START}));
+        let old = json!({"type":"system","kind":"compaction","item_id":"old","status":"ended","outcome":"completed","created_at":"2026-12-28T04:00:00.000Z"});
+        let got = events(
+            &mut p,
+            json!({"type":"turns","agent_id":"main","turns":[{"turn_id":"s","kind":"system","status":"ended","items":[old]}]}),
+        );
+        assert_eq!(got[1]["trigger"], "auto");
+        assert!(
+            p.live.lock().compact,
+            "the running compaction has not ended"
+        );
+    }
+    #[test]
+    fn a_failed_compaction_waits_for_its_notice_only_until_something_else_happens() {
+        let message = json!({"type":"item.ended","agent_id":"main","turn_id":"u","item":{"type":"assistant_message","item_id":"m","status":"ended","text":"ok"}});
+        let turn = json!({"type":"turn.started","agent_id":"main","turn":{"turn_id":"u","kind":"agent","status":"running"}});
+        for next in [message, turn] {
+            let mut p = KapProjection::default();
+            p.fold(root("c", "failed"));
+            p.fold(next);
+            assert_eq!(cancelled(&mut p)[1]["outcome"], "aborted");
+        }
+        // The same item again has no second notice to come.
+        let mut p = KapProjection::default();
+        p.fold(root("c", "failed"));
+        assert_eq!(cancelled(&mut p), json!([]));
+        assert_eq!(events(&mut p, root("c", "failed")), json!([]));
+        assert_eq!(cancelled(&mut p)[1]["outcome"], "aborted");
+    }
+    #[test]
+    fn a_compaction_from_before_the_session_opened_is_not_reported() {
+        let mut p = KapProjection::default();
+        let mut old = root("c", "failed");
+        old["turn_id"] = json!("s");
+        p.fold(json!({"type":"turns","agent_id":"main","turns":[{"turn_id":"s","kind":"system","status":"ended","items":[old["item"]]}]}));
+        assert_eq!(events(&mut p, old), json!([]));
+        assert_eq!(cancelled(&mut p)[1]["outcome"], "aborted");
+    }
+    #[test]
+    fn a_cancelled_compaction_item_is_an_abort() {
+        for outcome in ["cancelled", "canceled", "interrupted"] {
+            let got = events(&mut KapProjection::default(), root("c", outcome));
+            assert_eq!(got[1]["outcome"], "aborted", "{outcome}");
+        }
     }
 }
