@@ -28,6 +28,11 @@ fn kimi_reports_both_sizes_and_zero_means_it_kept_none() {
         kimi(json!({"tokens_before":0})),
         json!({"kind":"compaction_ended","compactionId":"c","outcome":"completed","trigger":"auto"})
     );
+    // A fraction that rounds to nothing is no size either.
+    assert_eq!(
+        kimi(json!({"tokens_before":1.6,"tokens_after":0.4})),
+        json!({"kind":"compaction_ended","compactionId":"c","outcome":"completed","trigger":"auto","tokensBefore":2})
+    );
 }
 
 #[test]

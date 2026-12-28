@@ -157,8 +157,9 @@ pub(crate) fn reasoning(value: Option<String>, message_id: Option<String>) -> Ev
 pub(crate) fn context_tokens(value: &Value) -> Option<u64> {
     value
         .as_f64()
+        .map(f64::round)
         .filter(|n| n.is_finite() && *n > 0.)
-        .map(|n| n.round() as u64)
+        .map(|n| n as u64)
 }
 pub(crate) fn compact_end(outcome: CompactionResult, request_id: Option<String>) -> EventBody {
     EventBody::CompactionEnded {
