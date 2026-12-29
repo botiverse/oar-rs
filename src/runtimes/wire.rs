@@ -182,7 +182,7 @@ impl NativeError {
         }
     }
 }
-type Reply = std::result::Result<Value, NativeError>;
+pub(super) type Reply = std::result::Result<Value, NativeError>;
 pub(super) struct AwaitingReply<'a> {
     wire: &'a Wire,
     key: String,
@@ -948,7 +948,7 @@ impl Wire {
             && (!matches!(route, Route::StreamJson)
                 || (id.is_string()
                     && params["request"].is_object()
-                    && super::user_question_of(&method, &params).is_none()))
+                    && super::stream_question(&method, &params).is_none()))
         {
             if !self.sink.hold(self, id, route, method, params) {
                 self.stop();

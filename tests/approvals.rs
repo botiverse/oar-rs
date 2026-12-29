@@ -220,3 +220,77 @@ fn muse_subjects_choices_and_absent_or_null_arguments_survive_projection() {
     assert_eq!(approval_of(ty, &json!({})).unwrap().action.input, None);
     assert!(approval_of(ty, &Value::Null).is_none());
 }
+
+#[test]
+fn kimi_requests_read_like_any_other_approval_or_question() {
+    // Pending bodies Kimi 2.7.2 sent, as recorded in upstream's KAP wire samples.
+    let approval = json!({"type":"interaction","interaction_id":"approval_1","status":"pending","tool_call_id":"call_1","kind":"approval",
+        "request":{"tool_name":"Write","action":"Writing /project/a.txt","tool_input_display":{"kind":"file_io","operation":"write","path":"/project/a.txt"}}});
+    let ty = "interaction/approval";
+    assert_eq!(app_request_kind(ty, None), AppRequestKind::Approval);
+    assert_eq!(
+        app_request_text(ty, &approval).as_deref(),
+        Some("Writing /project/a.txt")
+    );
+    assert!(user_question_of(ty, &approval).is_none());
+    assert_eq!(
+        json!(approval_of(ty, &approval)),
+        json!({
+            "action":{"title":"Writing /project/a.txt","kind":"tool","toolCallId":"call_1","toolName":"Write","input":approval["request"]["tool_input_display"]},
+            "options":[{"optionId":"approved","kind":"approved"},{"optionId":"rejected","kind":"rejected"},{"optionId":"cancelled","kind":"cancelled"}]
+        })
+    );
+    let question = json!({"type":"interaction","interaction_id":"question_1","status":"pending","kind":"question","request":{"questions":[
+        {"id":"a","question":"Which targets?","header":"Target","multi_select":true,"allow_other":false,"options":[{"id":"o","label":"Debug","description":"d"}]},
+        {"id":"b","question":"Anything else?","multi_select":false,"allow_other":true}
+    ]}});
+    let ty = "interaction/question";
+    assert_eq!(app_request_kind(ty, None), AppRequestKind::Question);
+    assert_eq!(
+        app_request_text(ty, &question).as_deref(),
+        Some("Which targets?\nAnything else?")
+    );
+    assert!(approval_of(ty, &question).is_none());
+    assert_eq!(
+        json!(user_question_of(ty, &question)),
+        json!({"questions":[
+            {"id":"a","question":"Which targets?","header":"Target","options":[{"label":"Debug","description":"d"}],"multiSelect":true,"allowOther":false,"secret":false},
+            {"id":"b","question":"Anything else?","multiSelect":false,"allowOther":true,"secret":false}
+        ]})
+    );
+    let ty = "interaction/other";
+    assert_eq!(app_request_kind(ty, None), AppRequestKind::Unknown);
+    assert!(app_request_text(ty, &question).is_none());
+    assert!(user_question_of(ty, &question).is_none());
+    assert!(approval_of(ty, &approval).is_none());
+}
+
+#[test]
+fn a_question_is_never_an_approval_and_never_shown_in_part() {
+    let partial = json!({"questions":[{"id":"q","question":"Visible?"}, null]});
+    for (ty, body, text) in [
+        ("item/tool/requestUserInput", partial.clone(), None),
+        ("userInput/request", partial.clone(), None),
+        ("userInput/requested", partial.clone(), None),
+        ("interaction/question", json!({"request":partial}), None),
+        (
+            "can_use_tool",
+            json!({"request":{"tool_name":"AskUserQuestion","input":partial}}),
+            Some("AskUserQuestion"),
+        ),
+        (
+            "can_use_tool",
+            json!({"request":{"tool_name":"AskUserQuestion","input":"garbled"}}),
+            Some("AskUserQuestion"),
+        ),
+    ] {
+        assert_eq!(
+            app_request_kind(ty, Some(&body)),
+            AppRequestKind::Question,
+            "{ty}"
+        );
+        assert_eq!(app_request_text(ty, &body).as_deref(), text, "{ty}");
+        assert!(user_question_of(ty, &body).is_none(), "{ty}");
+        assert!(approval_of(ty, &body).is_none(), "{ty}");
+    }
+}

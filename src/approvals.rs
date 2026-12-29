@@ -107,6 +107,8 @@ pub(crate) const PERMISSION_METHOD: &str = "session/request_permission";
 
 pub(crate) const MUSE_APPROVAL: &str = "approval/request";
 
+pub(crate) const KAP_APPROVAL: &str = "interaction/approval";
+
 pub(crate) fn nonblank(value: &Value) -> Option<&str> {
     value.as_str().filter(|s| !s.trim().is_empty())
 }
@@ -225,7 +227,63 @@ fn choices(values: &Value, id: &str, kind: &str, label: &str) -> Vec<ApprovalOpt
         .collect()
 }
 
-/// Read an ACP, stream-json, Muse MSP or Codex app-server approval request. Opaque IDs,
+/// Kimi KAP sends a pending interaction over its WebSocket.
+fn kap_approval(body: &Value) -> ApprovalPrompt {
+    let request = &body["request"];
+    let tool = ["tool_call", "toolCall"]
+        .into_iter()
+        .map(|key| &body[key])
+        .find(|v| v.is_object())
+        .unwrap_or(&Value::Null);
+    let first = |values: &[&Value]| values.iter().copied().find_map(text);
+    let tool_call_id = first(&[
+        &body["tool_call_id"],
+        &body["toolCallId"],
+        &tool["id"],
+        &tool["tool_call_id"],
+        &request["tool_call_id"],
+    ]);
+    let tool_name = first(&[
+        &request["tool_name"],
+        &body["tool_name"],
+        &body["toolName"],
+        &tool["name"],
+        &tool["tool_name"],
+    ]);
+    let title = first(&[&request["action"], &body["title"], &body["description"]])
+        .or_else(|| tool_name.clone())
+        .or_else(|| tool_call_id.clone());
+    let input = [
+        &request["tool_input_display"],
+        &body["input"],
+        &body["arguments"],
+        &body["tool_input"],
+        &tool["input"],
+        &tool["arguments"],
+    ]
+    .into_iter()
+    .find(|v| !v.is_null())
+    .cloned();
+    // Keep KAP's native option vocabulary. There is no persistent grant choice.
+    let options = ["approved", "rejected", "cancelled"]
+        .into_iter()
+        .map(|id| ApprovalOption {
+            option_id: id.into(),
+            kind: id.into(),
+            label: None,
+        })
+        .collect();
+    let action = ApprovalAction {
+        title,
+        kind: Some("tool".into()),
+        tool_call_id,
+        tool_name,
+        input,
+    };
+    ApprovalPrompt { action, options }
+}
+
+/// Read an ACP, stream-json, Muse MSP, Kimi KAP or Codex app-server approval request. Opaque IDs,
 /// native option kinds and raw inputs are preserved. Unknown methods return None.
 pub fn approval_of(ty: &str, body: &Value) -> Option<ApprovalPrompt> {
     if !body.is_object() {
@@ -233,7 +291,7 @@ pub fn approval_of(ty: &str, body: &Value) -> Option<ApprovalPrompt> {
     }
     if ty == "can_use_tool" {
         let request = body["request"].as_object()?;
-        if crate::user_question_of(ty, body).is_some() {
+        if crate::runtimes::stream_question(ty, body).is_some() {
             return None;
         }
         let tool_name = request.get("tool_name").and_then(text);
@@ -270,6 +328,9 @@ pub fn approval_of(ty: &str, body: &Value) -> Option<ApprovalPrompt> {
         };
         let options = choices(&body["availableChoices"], "choiceId", "decision", "label");
         return Some(ApprovalPrompt { action, options });
+    }
+    if ty == KAP_APPROVAL {
+        return Some(kap_approval(body));
     }
     if ty != PERMISSION_METHOD {
         return CodexApproval::parse(ty).map(|kind| kind.prompt(body));

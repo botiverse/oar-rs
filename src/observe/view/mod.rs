@@ -27,6 +27,8 @@ pub enum ViewNotice {
         outcome: CompactionResult,
         trigger: Option<String>,
         reason: Option<String>,
+        tokens_before: Option<u64>,
+        tokens_after: Option<u64>,
     },
     Retry {
         attempt: u64,

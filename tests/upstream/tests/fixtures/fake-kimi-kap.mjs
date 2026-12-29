@@ -55,6 +55,19 @@ function emitPromptTurn(ctx, promptId, texts) {
 }
 
 function emitTurnCompletion({ wsHub, turnId, promptId, texts }) {
+  if (texts.includes("INTERACT_QUESTION")) {
+    const pending = { type: "interaction", session_id: "kap-sess-1", agent_id: "main", status: "pending" };
+    // This extension is deliberately not an approval. A client must not POST to it.
+    wsHub.broadcast({ ...pending, interaction_id: "int-extension", kind: "custom", request: { action: "future action" } });
+    wsHub.broadcast({
+      ...pending, interaction_id: "int-question", kind: "question", tool_call_id: "call-ask",
+      request: { questions: [{
+        id: "q_0", header: "Color", question: "Select a test color", multi_select: false, allow_other: true,
+        options: [{ id: "opt_0_0", label: "Red", description: "red" }, { id: "opt_0_1", label: "Blue", description: "blue" }],
+      }] },
+    });
+    return;
+  }
   if (texts.includes("INTERACT")) {
     wsHub.broadcast({ type: "interaction", session_id: "kap-sess-1", agent_id: "main", interaction_id: "int-approval-1", kind: "approval", status: "pending", tool_call_id: "call-1" });
     return;
@@ -86,6 +99,12 @@ function handlePostSession(ctx, res) {
   sendOk(res, { id, cwd: process.cwd() });
 }
 
+// Kimi 2.11.1 announces a compaction in the agent's state, often before the HTTP reply. The state is sent again once it ended.
+function broadcastCompacting(wsHub, compacting) {
+  const now = new Date().toISOString();
+  wsHub.broadcast({ type: "agent", session_id: "kap-sess-1", agent_id: "main", event_created_at: now, status: "idle", compacting, ...(compacting ? { compacting_started_at: now } : {}) });
+}
+
 // What Kimi 2.11.1 sends for a compaction that did not finish: a failed one has an item, then the notice; a cancelled one only the notice.
 function emitUnfinishedCompaction(wsHub, error) {
   const base = { session_id: "kap-sess-1", agent_id: "main", event_created_at: new Date().toISOString() };
@@ -94,9 +113,11 @@ function emitUnfinishedCompaction(wsHub, error) {
     wsHub.broadcast({ ...base, type: "item.ended", turn_id: "sys-compact-1", item: { type: "system", kind: "compaction", item_id: "cmp-1", status: "ended", outcome: "failed", trigger: "manual", error } });
   }
   wsHub.broadcast({ ...base, type: "notice", level: "warning", title: "Context compaction did not finish", code: "compaction.cancelled" });
+  broadcastCompacting(wsHub, false);
 }
 
 function handleCompact(wsHub, res) {
+  broadcastCompacting(wsHub, true);
   sendOk(res, { compacting: true });
   if (scenario === "held_compact" || scenario === "held_compact_late_reply") { return; }
   if (scenario === "failed_compact") {
@@ -107,6 +128,7 @@ function handleCompact(wsHub, res) {
     const now = new Date().toISOString();
     wsHub.broadcast({ type: "turn.started", session_id: "kap-sess-1", agent_id: "main", event_created_at: now, turn: { turn_id: "sys-compact-1", ordinal: 1, kind: "system", status: "ended", outcome: "completed", steps: [] } });
     wsHub.broadcast({ type: "item.ended", session_id: "kap-sess-1", agent_id: "main", turn_id: "sys-compact-1", event_created_at: now, item: { type: "system", kind: "compaction", item_id: "cmp-1", status: "ended", outcome: "completed", trigger: "manual", created_at: now } });
+    broadcastCompacting(wsHub, false);
   }, scenario === "slow_compact" ? 100 : 20);
 }
 

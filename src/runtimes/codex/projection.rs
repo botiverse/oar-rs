@@ -200,6 +200,8 @@ impl CodexProjection {
                         request_id,
                         outcome: CompactionResult::Completed,
                         reason: None,
+                        tokens_before: None,
+                        tokens_after: None,
                     })
                 }
             }
@@ -394,6 +396,8 @@ impl Projector for CodexProjection {
                     request_id: None,
                     outcome: CompactionResult::Completed,
                     reason: None,
+                    tokens_before: None,
+                    tokens_after: None,
                 })
             }
             "turn/completed" => {

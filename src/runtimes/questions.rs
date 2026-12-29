@@ -56,14 +56,25 @@ impl UserQuestionPrompt {
         Ok(())
     }
 }
-pub fn user_question_of(ty: &str, body: &Value) -> Option<UserQuestionPrompt> {
+/// Identify the callback before parsing its input. An unreadable question is
+/// still a question, never a tool to approve.
+pub(crate) fn stream_question<'a>(ty: &str, body: &'a Value) -> Option<&'a Value> {
     let request = body.get("request").unwrap_or(body);
-    let claude = ty == "can_use_tool" && request["tool_name"] == "AskUserQuestion";
+    (ty == "can_use_tool" && request["tool_name"] == "AskUserQuestion").then_some(request)
+}
+/// Read a question in one shape. Reading a prompt does not imply that the
+/// adapter accepts a host answer: Kimi KAP questions are dismissed.
+pub fn user_question_of(ty: &str, body: &Value) -> Option<UserQuestionPrompt> {
+    let stream = stream_question(ty, body);
+    let claude = stream.is_some();
     let muse = matches!(ty, "userInput/request" | "userInput/requested");
-    if !claude && !muse && ty != "item/tool/requestUserInput" {
-        return None;
-    }
-    let asked = if claude { &request["input"] } else { body };
+    let kap = ty == "interaction/question";
+    let asked = match stream {
+        Some(request) => &request["input"],
+        None if kap => &body["request"],
+        None if muse || ty == "item/tool/requestUserInput" => body,
+        None => return None,
+    };
     let mut ids = HashSet::new();
     let mut questions = vec![];
     for q in list(&asked["questions"]) {
@@ -89,10 +100,15 @@ pub fn user_question_of(ty: &str, body: &Value) -> Option<UserQuestionPrompt> {
             id,
             question,
             header: text(q, "header"),
-            allow_other: claude || muse || options.is_empty() || q["isOther"] == true,
+            allow_other: if kap {
+                q["allow_other"] == true
+            } else {
+                claude || muse || options.is_empty() || q["isOther"] == true
+            },
             multi_select: (muse && q["selection"]["mode"] == "multiple")
-                || (claude && q["multiSelect"] == true),
-            secret: !muse && !claude && q["isSecret"] == true,
+                || (claude && q["multiSelect"] == true)
+                || (kap && q["multi_select"] == true),
+            secret: !muse && !claude && !kap && q["isSecret"] == true,
             options: (!options.is_empty()).then_some(options),
         });
     }

@@ -32,6 +32,7 @@ function respond(uuid,word){
 for await(const line of createInterface({input:process.stdin})){
   const msg=JSON.parse(line), r=msg.request;
   if(msg.type==='control_request'){
+    if((r.type??r.subtype)===process.env.TEST_OAR_HOLD){writeFileSync('held','');continue;}
     const ok=(response={})=>send('control_response',{response:{subtype:'success',request_id:msg.request_id,response}});
     switch(r.type??r.subtype){
       case 'daemon.initialize':ok({daemon_protocol_version:2,capabilities:['multi_session_v2','daemon_queries_v1']});break;

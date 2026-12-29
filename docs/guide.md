@@ -23,6 +23,10 @@ Set `OAR_KILL_GRACE_MS` in the host environment before starting a runtime. The d
 
 On disposal, idle Claude sessions receive stdin EOF so that `SessionEnd` hooks can finish. On POSIX, active Claude sessions also receive SIGTERM across the runtime's process group. If the host dies, the guardian sends the group SIGTERM and uses the same grace period. Windows uses a Job Object for host exit. After a forced stop, OAR allows up to five more seconds to confirm cleanup.
 
+### Give a busy machine more time to open
+
+Claude, Qwen and Qoder answer a few control requests before a session opens. Each has 30 seconds by default, or 60 for Qoder's handshake. Set `SessionOptions::open_readback_timeout_ms` to replace those limits when the machine is busy enough that answers arrive late. A timeout still fails the open and stops the process. Other built-ins refuse the option.
+
 ### Change Codex settings between turns
 
 Codex app-server 0.133.0 and later can change the model and reasoning effort on an open thread. Wait for the current turn to end and check the live session before offering this control.

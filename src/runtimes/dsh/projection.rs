@@ -344,6 +344,8 @@ impl DshProjection {
                 },
                 reason: text(d, "error"),
                 request_id: None,
+                tokens_before: None,
+                tokens_after: None,
             }),
             _ => {}
         }

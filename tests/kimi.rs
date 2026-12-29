@@ -100,13 +100,18 @@ async fn kap_a_failed_compaction_says_why_and_ends_once() {
         "{outcome:?}"
     );
     assert_eq!(prompt(&s, "next").await.text(), "reply:next");
-    let ends = s
+    // One start, from the agent's state, and one end, although a notice follows the item.
+    let compaction: Vec<_> = s
         .records()
         .iter()
         .flat_map(|r| r.events().to_vec())
-        .filter(|e| matches!(e, EventBody::CompactionEnded { .. }))
-        .count();
-    assert_eq!(ends, 1);
+        .filter_map(|e| match e {
+            EventBody::CompactionStarted { compaction_id, .. } => Some((false, compaction_id)),
+            EventBody::CompactionEnded { compaction_id, .. } => Some((true, compaction_id)),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(compaction, [(false, None), (true, Some("cmp-1".into()))]);
     s.dispose().await.unwrap();
 }
 #[tokio::test]
@@ -396,4 +401,64 @@ async fn queries_without_kimis_lock_renew_a_due_login_once() {
     assert!(refresh_saved(&d));
     let requests = fs::read_to_string(d.path().join("requests")).unwrap();
     assert_eq!(requests, "retired\n");
+}
+
+#[tokio::test]
+async fn an_unknown_interaction_is_never_answered_and_a_question_is_only_dismissed() {
+    let d = tempfile::tempdir().unwrap();
+    let i = engine(&d);
+    let s = kimi_runtime().session(&i, options(&d, "")).await.unwrap();
+    assert_eq!(
+        prompt(&s, "INTERACT_QUESTION").await.text(),
+        "after-interaction"
+    );
+    let records = s.records();
+    s.dispose().await.unwrap();
+    let raw: Vec<_> = records
+        .iter()
+        .filter_map(|r| match &r.record {
+            Record::Frame { body } if body.ty == "interaction" => Some(body),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(raw.len(), 1);
+    assert_eq!(raw[0].native["interaction_id"], "int-extension");
+    assert!(raw[0].events.is_empty());
+    let asked: Vec<_> = records
+        .iter()
+        .filter_map(|r| match &r.record {
+            Record::Request {
+                direction: RequestDirection::ToApp,
+                id,
+                body: RequestBody::Native { ty, native },
+            } => Some((id.as_str(), ty.as_str(), native)),
+            _ => None,
+        })
+        .collect();
+    let [("int-question", ty, native)] = asked[..] else {
+        panic!("{asked:?}")
+    };
+    assert_eq!(app_request_kind(ty, Some(native)), AppRequestKind::Question);
+    assert_eq!(
+        app_request_text(ty, native).as_deref(),
+        Some("Select a test color")
+    );
+    let answers: Vec<serde_json::Value> = log(&d)
+        .lines()
+        .map(|line| serde_json::from_str(line).unwrap())
+        .filter(|v: &serde_json::Value| {
+            v["url"]
+                .as_str()
+                .is_some_and(|u| u.contains("/interactions/"))
+        })
+        .collect();
+    assert_eq!(answers.len(), 1, "{answers:?}");
+    assert_eq!(
+        answers[0]["url"],
+        "/api/v1/sessions/kap-sess-1/interactions/int-question"
+    );
+    assert_eq!(
+        answers[0]["body"],
+        serde_json::json!({"kind":"question","dismissed":true})
+    );
 }

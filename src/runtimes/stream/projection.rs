@@ -650,6 +650,7 @@ impl Projector for StreamProjection {
                         if root {
                             self.usage.compacted()
                         }
+                        // `post_tokens` counts the kept messages only, without system prompt and tools.
                         ev.push(E::CompactionEnded {
                             compaction_id: None,
                             request_id: if root {
@@ -660,6 +661,8 @@ impl Projector for StreamProjection {
                             trigger: text(&v["compact_metadata"], "trigger"),
                             reason: None,
                             outcome: CompactionResult::Completed,
+                            tokens_before: context_tokens(&v["compact_metadata"]["pre_tokens"]),
+                            tokens_after: None,
                         })
                     }
                     "status" if self.runtime != "qwen" => {
@@ -670,6 +673,8 @@ impl Projector for StreamProjection {
                                 trigger: None,
                                 reason: text(v, "compact_error"),
                                 outcome: CompactionResult::Failed,
+                                tokens_before: None,
+                                tokens_after: None,
                             });
                             self.compacting.remove(path);
                         } else if v["status"] == "compacting"

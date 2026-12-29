@@ -200,6 +200,8 @@ impl MuseProjection {
                         request_id,
                         outcome,
                         reason: first_string(b, &["reason"]),
+                        tokens_before: context_tokens(&b["tokensBefore"]),
+                        tokens_after: context_tokens(&b["tokensAfter"]),
                     })
                 }
             }
