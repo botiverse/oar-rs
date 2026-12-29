@@ -139,6 +139,8 @@ impl Projector for PiProjection {
                                 trigger: Some("manual".into()),
                                 reason: Some(why),
                                 request_id: None,
+                                tokens_before: None,
+                                tokens_after: None,
                             });
                             live.fallback.clear();
                         }
@@ -299,12 +301,15 @@ impl Projector for PiProjection {
                     live.fallback.clear();
                     live.abort = false;
                 }
+                // `estimatedTokensAfter` counts the kept messages only.
                 ev.push(E::CompactionEnded {
                     compaction_id: None,
                     outcome,
                     trigger: text(v, "reason"),
                     reason,
                     request_id: None,
+                    tokens_before: context_tokens(&v["result"]["tokensBefore"]),
+                    tokens_after: None,
                 })
             }
             "auto_retry_start" | "summarization_retry_scheduled" => {

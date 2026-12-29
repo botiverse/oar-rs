@@ -882,6 +882,8 @@ impl Projector for AcpProjection {
                             outcome,
                             reason: None,
                             request_id: None,
+                            tokens_before: None,
+                            tokens_after: None,
                         })
                     }
                     _ => {}

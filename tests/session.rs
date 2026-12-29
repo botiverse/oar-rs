@@ -335,6 +335,8 @@ impl SessionAdapter for DeferredControl {
                 request_id: None,
                 outcome: CompactionResult::Completed,
                 reason: None,
+                tokens_before: None,
+                tokens_after: None,
             }],
         ));
         Ok(ResponseBody::accepted())

@@ -9,11 +9,15 @@ impl ViewNotice {
                 outcome,
                 trigger,
                 reason,
+                tokens_before,
+                tokens_after,
                 ..
             } => Self::CompactionEnded {
                 outcome: *outcome,
                 trigger: trigger.clone(),
                 reason: reason.clone(),
+                tokens_before: *tokens_before,
+                tokens_after: *tokens_after,
             },
             E::Retry {
                 attempt,
@@ -104,6 +108,7 @@ pub fn notice_text(n: &ViewNotice) -> String {
             outcome,
             trigger,
             reason,
+            ..
         } => {
             let suffix = trigger
                 .as_ref()

@@ -212,6 +212,8 @@ fn a_credential_matching_an_enum_tag_does_not_disable_redaction() {
                 trigger: None,
                 reason: Some(format!("completed {SECRET}")),
                 request_id: None,
+                tokens_before: None,
+                tokens_after: None,
             },
             EventBody::end(TurnOutcome::Failed {
                 failure: FailureClass::Auth,
