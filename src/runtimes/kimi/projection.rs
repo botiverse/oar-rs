@@ -417,7 +417,10 @@ impl KapProjection {
                 })
             }
             "system" if item["kind"] == "compaction" => {
-                let at = item["created_at"].as_str();
+                if self.compacted.contains(&id) {
+                    return;
+                }
+                let at = item["created_at"].as_str().filter(|s| !s.is_empty());
                 let live = self.start_reported(path, at);
                 let older = !live && self.start_reported(path, None);
                 if live && !start {
@@ -439,7 +442,7 @@ impl KapProjection {
                     })
                 }
                 if !start && self.compacted.insert(id.clone()) {
-                    if trigger.as_deref() == Some("manual") && path.is_empty() {
+                    if !older && trigger.as_deref() == Some("manual") && path.is_empty() {
                         l.compacted()
                     }
                     let outcome = match key(item, "outcome") {
@@ -468,7 +471,7 @@ impl KapProjection {
         }
         // A failed item without a notice must not swallow the notice of the next compaction.
         self.compaction_failed.remove(path);
-        let Some(at) = text(v, "compacting_started_at") else {
+        let Some(at) = first_string(v, &["compacting_started_at"]) else {
             return;
         };
         if self
@@ -486,11 +489,20 @@ impl KapProjection {
         })
     }
     /// Whether the agent's state already reported this compaction's start. An item
-    /// older than that start is from a snapshot. Kimi writes both times in one format.
+    /// older than that start is from a snapshot.
     fn start_reported(&self, path: &[String], item_at: Option<&str>) -> bool {
-        self.compaction_live
-            .get(path)
-            .is_some_and(|(at, ended)| !ended && item_at.is_none_or(|item| item >= at.as_str()))
+        self.compaction_live.get(path).is_some_and(|(at, ended)| {
+            !ended
+                && item_at.is_none_or(|item| {
+                    match (
+                        chrono::DateTime::parse_from_rfc3339(item),
+                        chrono::DateTime::parse_from_rfc3339(at),
+                    ) {
+                        (Ok(item), Ok(at)) => item >= at,
+                        _ => item >= at.as_str(),
+                    }
+                })
+        })
     }
     fn end_live_compaction(&mut self, path: &[String]) {
         if let Some((_, ended)) = self.compaction_live.get_mut(path) {
@@ -501,10 +513,16 @@ impl KapProjection {
     /// `turns` snapshot has no notice to come. Any other live item starts afresh,
     /// except one that repeats what the projection already has.
     fn track_failed_compaction(&mut self, path: &[String], turn: &str, item: &Value, ended: bool) {
+        let Some(id) = text(item, "item_id") else {
+            return;
+        };
+        if !item["type"].is_string() {
+            return;
+        }
         let compaction = item["type"] == "system" && item["kind"] == "compaction";
         if self.history.contains(turn)
             || item["type"] != "system" && self.system.contains(turn)
-            || compaction && self.compacted.contains(key(item, "item_id"))
+            || compaction && self.compacted.contains(&id)
         {
             return;
         }
@@ -903,5 +921,44 @@ mod tests {
             let got = events(&mut KapProjection::default(), root("c", outcome));
             assert_eq!(got[1]["outcome"], "aborted", "{outcome}");
         }
+    }
+    #[test]
+    fn replayed_and_older_items_do_not_close_a_running_compaction() {
+        // A replayed already-ended compaction without created_at must not close a newer live one.
+        let mut p = KapProjection::default();
+        p.fold(root("old", "completed"));
+        assert_eq!(
+            events(
+                &mut p,
+                json!({"type":"agent","agent_id":"main","compacting":true,"compacting_started_at":START}),
+            ),
+            json!([{"kind":"compaction_started","trigger":"auto"}])
+        );
+        assert_eq!(events(&mut p, root("old", "completed")), json!([]));
+        assert_eq!(
+            events(
+                &mut p,
+                json!({"type":"item.ended","agent_id":"main","turn_id":"t2","item":ended("new", END)}),
+            ),
+            json!([{"kind":"compaction_ended","compactionId":"new","outcome":"completed","trigger":"auto"}])
+        );
+        // An older snapshot item with explicit manual trigger and differing RFC3339 precision
+        // must compare chronologically and must not clear the running manual compaction.
+        let mut p = KapProjection::default();
+        p.fold(json!({"type":"turns","agent_id":"main","turns":[]}));
+        p.live.lock().compact = true;
+        p.fold(json!({"type":"agent","agent_id":"main","compacting":true,"compacting_started_at":START}));
+        let old = json!({"type":"system","kind":"compaction","item_id":"old-manual","status":"ended","outcome":"completed","trigger":"manual","created_at":"2026-12-28T04:21:17Z"});
+        let got = events(
+            &mut p,
+            json!({"type":"turns","agent_id":"main","turns":[{"turn_id":"s","kind":"system","status":"ended","items":[old]}]}),
+        );
+        assert_eq!(got.as_array().unwrap().len(), 2);
+        assert!(p.live.lock().compact);
+        // A malformed failed compaction item without item_id must not swallow a later cancellation.
+        let mut p = KapProjection::default();
+        let bad = json!({"type":"item.ended","agent_id":"main","turn_id":"t","item":{"type":"system","kind":"compaction","status":"ended","outcome":"failed"}});
+        assert_eq!(events(&mut p, bad), json!([]));
+        assert_eq!(cancelled(&mut p)[1]["outcome"], "aborted");
     }
 }
