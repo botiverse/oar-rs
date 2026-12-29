@@ -249,8 +249,6 @@ fn can_stop(k: &SessionKernel, id: &str) -> bool {
         for ev in r.events() {
             match ev {
                 E::TaskStarted {
-                    subagent_type: None,
-                    child_agent_path: None,
                     task_id,
                     task_type: TaskType::Shell,
                     tool_call_id: Some(c),
