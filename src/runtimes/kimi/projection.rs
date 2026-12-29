@@ -631,18 +631,16 @@ impl KapProjection {
                 }
             }
             "interaction" => {
-                if let Some(id) = text(&v, "interaction_id") {
-                    if v["status"] == "pending" && self.seen.insert(id.clone()) {
-                        self.live.lock().pending.insert(id.clone());
-                        interaction = Some((
-                            id,
-                            if v["kind"] == "question" {
-                                "question"
-                            } else {
-                                "approval"
-                            }
-                            .into(),
-                        ))
+                if let Some(id) = text(&v, "interaction_id").filter(|id| !id.trim().is_empty()) {
+                    if v["status"] == "pending" && !self.seen.contains(&id) {
+                        // A new interaction kind must never inherit the automatic
+                        // approval. Leave it as a native frame, without consuming
+                        // the ID of a later request OAR does know.
+                        if let kind @ ("approval" | "question") = key(&v, "kind") {
+                            self.seen.insert(id.clone());
+                            self.live.lock().pending.insert(id.clone());
+                            interaction = Some((id, kind.to_owned()))
+                        }
                     } else if v["status"] == "ended"
                         && self.live.lock().pending.remove(&id)
                         && matches!(key(&v, "outcome"), "cancelled" | "canceled")

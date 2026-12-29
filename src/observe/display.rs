@@ -1,7 +1,7 @@
 //! Runtime-aware tool actions, labels, host requests and recovery advice.
 use crate::*;
 use indexmap::{IndexMap, IndexSet};
-use runtimes::{key, list};
+use runtimes::{key, list, stream_question};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::sync::LazyLock;
@@ -253,20 +253,16 @@ pub enum AppRequestKind {
     Service,
     Unknown,
 }
-fn claude_question<'a>(ty: &str, body: &'a Value) -> Option<&'a Value> {
-    let r = &body["request"];
-    (ty == "can_use_tool" && r["tool_name"] == "AskUserQuestion" && r["input"].is_object())
-        .then_some(&r["input"])
-}
 pub fn app_request_kind(ty: &str, body: Option<&Value>) -> AppRequestKind {
     use AppRequestKind::*;
-    if body.is_some_and(|v| claude_question(ty, v).is_some()) {
+    if body.is_some_and(|v| stream_question(ty, v).is_some()) {
         return Question;
     }
     match ty {
         "can_use_tool"
         | "approval"
         | MUSE_APPROVAL
+        | KAP_APPROVAL
         | "session/request_permission"
         | "item/commandExecution/requestApproval"
         | "item/fileChange/requestApproval"
@@ -274,6 +270,9 @@ pub fn app_request_kind(ty: &str, body: Option<&Value>) -> AppRequestKind {
         "elicitation/create"
         | "elicitation"
         | "item/tool/requestUserInput"
+        | "userInput/request"
+        | "userInput/requested"
+        | "interaction/question"
         | "mcpServer/elicitation/request" => Question,
         "terminal/create"
         | "terminal/output"
@@ -286,30 +285,27 @@ pub fn app_request_kind(ty: &str, body: Option<&Value>) -> AppRequestKind {
     }
 }
 pub fn app_request_text(ty: &str, body: &Value) -> Option<String> {
+    // A part of the list would hide what else is asked.
     let questions = |v: &Value| {
-        list(&v["questions"])
+        let words = list(&v["questions"])
             .iter()
-            .map(|q| key(q, "question"))
-            .filter(|s| !s.trim().is_empty())
-            .collect::<Vec<_>>()
-            .join("\n")
+            .map(|q| nonblank(&q["question"]))
+            .collect::<Option<Vec<_>>>()?;
+        (!words.is_empty()).then(|| words.join("\n"))
     };
-    if let Some(ask) = claude_question(ty, body) {
-        let s = questions(ask);
-        return Some(if s.is_empty() {
-            "AskUserQuestion".to_owned()
-        } else {
-            s
-        });
+    if let Some(ask) = stream_question(ty, body) {
+        return Some(questions(&ask["input"]).unwrap_or_else(|| "AskUserQuestion".to_owned()));
     }
     let s = match ty {
         "elicitation" => key(&body["request"], "message"),
         "can_use_tool" => key(&body["request"], "tool_name"),
         "mcpServer/elicitation/request" | "elicitation/create" => key(body, "message"),
-        "item/tool/requestUserInput" => {
-            let s = questions(body);
-            return (!s.is_empty()).then_some(s);
+        "item/tool/requestUserInput" | "userInput/request" | "userInput/requested" => {
+            return questions(body);
         }
+        "interaction/question" => return questions(&body["request"]),
+        KAP_APPROVAL => return approval_of(ty, body)?.action.title,
+        "approval" => key(body, "tool_name"),
         "item/commandExecution/requestApproval" => {
             nonblank(&body["command"]).unwrap_or_else(|| key(body, "reason"))
         }

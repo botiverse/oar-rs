@@ -505,3 +505,53 @@ async fn inherited_permissions_omit_managed_flags_unless_a_policy_or_mode_is_exp
         matches!(&result, Err(Error::UnsupportedOption { option, .. }) if option == "launchArgs")
     );
 }
+
+fn question(id: &str, input: Value) -> Value {
+    let mut q = ask(id);
+    q["request"]["tool_name"] = json!("AskUserQuestion");
+    q["request"]["input"] = input;
+    q
+}
+
+#[tokio::test]
+async fn an_unhandled_question_is_denied_and_never_offered_as_a_tool_approval() {
+    let readable = json!({"question":"Which color?"});
+    for (questions, input) in [
+        (false, json!({"questions":[readable]})),
+        (false, json!("garbled")),
+        (true, json!("garbled")),
+        (true, json!({"questions":[]})),
+        (true, json!({"questions":[readable, null]})),
+    ] {
+        let peer = Peer::new();
+        let q = question("ask", input);
+        assert!(approval_of("can_use_tool", &q).is_none());
+        let plan = json!({"batch":[q],"replies":1});
+        let s = peer.run(ApprovalPolicy::Host, questions, plan).await;
+        wait(&s, ended).await;
+        rejected(&s, "ask", option("allow"), Code::UnknownRequest).await;
+        assert!(pending(&s).is_empty());
+        let replies = peer.replies();
+        s.dispose().await.unwrap();
+        assert_eq!(replies.len(), 1);
+        assert_eq!(replies[0]["response"]["response"]["behavior"], "deny");
+    }
+}
+
+#[tokio::test]
+async fn root_turn_completion_withdraws_an_unanswered_question() {
+    let peer = Peer::new();
+    let input = json!({"questions":[{"question":"Which color?"}]});
+    let plan = json!({"batch":[question("ask", input)],"replies":0});
+    let s = peer.run(ApprovalPolicy::Host, true, plan).await;
+    let end = wait(&s, ended).await;
+    assert!(withdrawn(&end, "ask"));
+    assert!(pending(&s).is_empty());
+    assert!(matches!(
+        s.answer_question("ask", UserQuestionAnswer::Declined { reason: None })
+            .await,
+        AnswerQuestionOutcome::Rejected { code, .. } if code == "already_resolved"
+    ));
+    s.dispose().await.unwrap();
+    assert!(peer.replies().is_empty());
+}
