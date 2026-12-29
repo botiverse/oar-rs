@@ -405,6 +405,11 @@ pub enum EventBody {
     ServiceTier {
         service_tier: String,
     },
+    /// The effective tool names the runtime reports for the agent that produced
+    /// this frame, in its own spelling and order.
+    Tools {
+        tools: Vec<String>,
+    },
     TaskStarted {
         task_id: String,
         task_type: TaskType,

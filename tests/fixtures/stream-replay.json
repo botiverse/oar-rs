@@ -12,6 +12,45 @@
               {
                 "kind": "model",
                 "model": "efficient"
+              },
+              {
+                "kind": "tools",
+                "tools": [
+                  "Agent",
+                  "AskUserQuestion",
+                  "Bash",
+                  "CreateGoal",
+                  "CronCreate",
+                  "CronDelete",
+                  "CronList",
+                  "Edit",
+                  "EnterPlanMode",
+                  "EnterWorktree",
+                  "ExitPlanMode",
+                  "ExitWorktree",
+                  "GetGoal",
+                  "Glob",
+                  "Grep",
+                  "ImageGen",
+                  "ImageSearch",
+                  "Monitor",
+                  "NotebookEdit",
+                  "Read",
+                  "ScheduleWakeup",
+                  "Skill",
+                  "TaskCreate",
+                  "TaskGet",
+                  "TaskList",
+                  "TaskStop",
+                  "TaskUpdate",
+                  "UpdateGoal",
+                  "VideoGen",
+                  "VideoGenRetrieve",
+                  "WebFetch",
+                  "WebSearch",
+                  "Workflow",
+                  "Write"
+                ]
               }
             ]
           },
@@ -70,6 +109,45 @@
               {
                 "kind": "model",
                 "model": "efficient"
+              },
+              {
+                "kind": "tools",
+                "tools": [
+                  "Agent",
+                  "AskUserQuestion",
+                  "Bash",
+                  "CreateGoal",
+                  "CronCreate",
+                  "CronDelete",
+                  "CronList",
+                  "Edit",
+                  "EnterPlanMode",
+                  "EnterWorktree",
+                  "ExitPlanMode",
+                  "ExitWorktree",
+                  "GetGoal",
+                  "Glob",
+                  "Grep",
+                  "ImageGen",
+                  "ImageSearch",
+                  "Monitor",
+                  "NotebookEdit",
+                  "Read",
+                  "ScheduleWakeup",
+                  "Skill",
+                  "TaskCreate",
+                  "TaskGet",
+                  "TaskList",
+                  "TaskStop",
+                  "TaskUpdate",
+                  "UpdateGoal",
+                  "VideoGen",
+                  "VideoGenRetrieve",
+                  "WebFetch",
+                  "WebSearch",
+                  "Workflow",
+                  "Write"
+                ]
               }
             ]
           },
@@ -171,6 +249,45 @@
               {
                 "kind": "model",
                 "model": "efficient"
+              },
+              {
+                "kind": "tools",
+                "tools": [
+                  "Agent",
+                  "AskUserQuestion",
+                  "Bash",
+                  "CreateGoal",
+                  "CronCreate",
+                  "CronDelete",
+                  "CronList",
+                  "Edit",
+                  "EnterPlanMode",
+                  "EnterWorktree",
+                  "ExitPlanMode",
+                  "ExitWorktree",
+                  "GetGoal",
+                  "Glob",
+                  "Grep",
+                  "ImageGen",
+                  "ImageSearch",
+                  "Monitor",
+                  "NotebookEdit",
+                  "Read",
+                  "ScheduleWakeup",
+                  "Skill",
+                  "TaskCreate",
+                  "TaskGet",
+                  "TaskList",
+                  "TaskStop",
+                  "TaskUpdate",
+                  "UpdateGoal",
+                  "VideoGen",
+                  "VideoGenRetrieve",
+                  "WebFetch",
+                  "WebSearch",
+                  "Workflow",
+                  "Write"
+                ]
               }
             ]
           },

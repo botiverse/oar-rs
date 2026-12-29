@@ -152,6 +152,15 @@ pub(crate) fn reasoning(value: Option<String>, message_id: Option<String>) -> Ev
         },
     }
 }
+/// A runtime's reported tool names, or `None` when the list is missing or has an
+/// entry without a name.
+pub(crate) fn tool_names(list: &Value, name: impl Fn(&Value) -> &Value) -> Option<Vec<String>> {
+    let named = |t| name(t).as_str().filter(|s| !s.is_empty());
+    list.as_array()?
+        .iter()
+        .map(|t| named(t).map(str::to_owned))
+        .collect()
+}
 /// A native count of the whole context, for a compaction's sizes. Kimi writes 0 for a
 /// size it did not keep, and no compaction starts from or leaves nothing.
 pub(crate) fn context_tokens(value: &Value) -> Option<u64> {

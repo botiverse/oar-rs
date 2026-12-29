@@ -454,6 +454,12 @@ impl Session {
     pub fn service_tier(&self) -> QueryResult<Option<String>> {
         service_tier_of(&self.records(), Some(self.id()))
     }
+    /// The effective tool names the runtime last reported for this session's root
+    /// agent, never derived from requested options. `None` means it reported no
+    /// list, which is not an empty tool set.
+    pub fn tools(&self) -> QueryResult<Option<Vec<String>>> {
+        tools_of(&self.records(), Some(self.id()))
+    }
     pub fn context_usage(&self) -> QueryResult<Option<ContextUsage>> {
         context_usage_of(&self.records(), Some(self.id()))
     }

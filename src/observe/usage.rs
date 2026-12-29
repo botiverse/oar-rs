@@ -230,6 +230,17 @@ pub fn service_tier_of<R: AsRef<RawEvent>>(
         }
     })
 }
+/// The latest effective tool names the runtime reported for the session's root agent.
+pub fn tools_of<R: AsRef<RawEvent>>(
+    records: &[R],
+    session: Option<&str>,
+) -> QueryResult<Option<Vec<String>>> {
+    project(records, session, |v, e| {
+        if let EventBody::Tools { tools } = e {
+            *v = Some(tools.clone())
+        }
+    })
+}
 pub fn context_usage_of<R: AsRef<RawEvent>>(
     records: &[R],
     session: Option<&str>,
