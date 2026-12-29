@@ -278,9 +278,12 @@ impl Driver {
         let seconds = if kind == "abort" { 15 } else { 30 };
         let result = tokio::select! {
             biased;
-            result = self.endpoint.api(reqwest::Method::POST, path, Some(payload), seconds) => result,
             _ = self.tx.closed() => return Err(self.closed()),
+            result = self.endpoint.api(reqwest::Method::POST, path, Some(payload), seconds) => result,
         };
+        if self.tx.is_closed() {
+            return Err(self.closed());
+        }
         match result {
             Ok(v) => Ok(v),
             Err(e) if e.status == 0 => {
