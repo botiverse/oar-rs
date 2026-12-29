@@ -415,12 +415,19 @@ pub enum EventBody {
         task_type: TaskType,
         #[serde(skip_serializing_if = "Option::is_none")]
         native_type: Option<String>,
+        /// The kind of subagent the runtime reported, such as `Explore`.
+        #[serde(skip_serializing_if = "Option::is_none")]
+        subagent_type: Option<String>,
         #[serde(skip_serializing_if = "Option::is_none")]
         description: Option<String>,
         #[serde(skip_serializing_if = "Option::is_none")]
         tool_call_id: Option<String>,
         #[serde(skip_serializing_if = "Option::is_none")]
         child_session_id: Option<String>,
+        /// The `agent_path` of this task's child frames in the same session, when known.
+        /// A Claude `SendMessage` wake keeps it, although `tool_call_id` changes.
+        #[serde(skip_serializing_if = "Option::is_none")]
+        child_agent_path: Option<Vec<String>>,
         #[serde(skip_serializing_if = "Option::is_none")]
         model: Option<String>,
         #[serde(skip_serializing_if = "Option::is_none")]
@@ -432,6 +439,9 @@ pub enum EventBody {
         task_id: String,
         #[serde(skip_serializing_if = "Option::is_none")]
         status: Option<TaskStatus>,
+        /// Learned after a start that could not say it.
+        #[serde(skip_serializing_if = "Option::is_none")]
+        child_agent_path: Option<Vec<String>>,
         #[serde(skip_serializing_if = "Option::is_none")]
         background: Option<bool>,
         #[serde(skip_serializing_if = "Option::is_none")]

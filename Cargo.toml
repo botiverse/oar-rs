@@ -359,6 +359,10 @@ name = "stream"
 required-features = ["sdk"]
 
 [[test]]
+name = "task_child_paths"
+required-features = ["sdk"]
+
+[[test]]
 name = "stream_replay"
 required-features = ["sdk"]
 

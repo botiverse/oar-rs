@@ -32,6 +32,7 @@ impl Children {
         {
             child.ended = false;
             events.push(E::TaskUpdated {
+                child_agent_path: None,
                 task_id: thread.into(),
                 status: Some(TaskStatus::Running),
                 background: None,
@@ -88,6 +89,8 @@ impl Children {
         if completed {
             match kind {
                 "started" => events.push(E::TaskStarted {
+                    subagent_type: None,
+                    child_agent_path: None,
                     task_id: id.clone(),
                     task_type: TaskType::Agent,
                     native_type: Some("subAgent".into()),

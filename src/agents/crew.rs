@@ -312,6 +312,8 @@ impl Subagents {
                 .collect()
         });
         crew.task(EventBody::TaskStarted {
+            subagent_type: None,
+            child_agent_path: None,
             task_id: agent.id.clone(),
             task_type: TaskType::Agent,
             native_type: Some("oar-subagent".into()),

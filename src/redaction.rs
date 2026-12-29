@@ -555,6 +555,7 @@ impl Redactor {
             TaskStarted {
                 task_id,
                 native_type,
+                subagent_type,
                 description,
                 tool_call_id,
                 model,
@@ -562,6 +563,7 @@ impl Redactor {
             } => {
                 self.clean(task_id);
                 opt(native_type);
+                opt(subagent_type);
                 opt(description);
                 opt(tool_call_id);
                 opt(model);

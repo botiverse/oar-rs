@@ -338,6 +338,10 @@ pub struct StreamProjection {
     child_models: HashMap<Vec<String>, String>,
     compacting: HashSet<Vec<String>>,
     descriptions: HashMap<(Vec<String>, String), String>,
+    /// Claude: the child path each `Agent` or `Task` call spawned. A `SendMessage` call has none.
+    spawns: HashMap<String, Vec<String>>,
+    /// Claude: the child path of each task, which outlives the call that woke it.
+    task_paths: HashMap<String, Vec<String>>,
     usage: Usage,
     failures: HashMap<Vec<String>, Value>,
     anchor: Option<String>,
@@ -357,6 +361,8 @@ impl StreamProjection {
             child_models: Default::default(),
             compacting: Default::default(),
             descriptions: Default::default(),
+            spawns: Default::default(),
+            task_paths: Default::default(),
             failures: Default::default(),
             anchor: None,
             limit: None,
@@ -382,6 +388,26 @@ impl StreamProjection {
         {
             self.child_models.insert(path.to_vec(), model.clone());
             ev.push(E::Model { model })
+        }
+    }
+    /// A child frame names its task. After a resume that is the first word of the
+    /// path of a task that `SendMessage` woke.
+    fn link_task(&mut self, path: &[String], v: &Value, ev: &mut Vec<E>) {
+        if self.runtime != "claude" || path.is_empty() {
+            return;
+        }
+        if let Some(task_id) = first_string(v, &["agent_id"])
+            && self.task_paths.get(&task_id).map(Vec::as_slice) != Some(path)
+        {
+            self.task_paths.insert(task_id.clone(), path.to_vec());
+            ev.push(E::TaskUpdated {
+                task_id,
+                status: None,
+                child_agent_path: Some(path.to_vec()),
+                background: None,
+                description: None,
+                error: None,
+            })
         }
     }
     fn task(&mut self, v: &Value, path: &[String]) -> Option<E> {
@@ -417,17 +443,29 @@ impl StreamProjection {
                 if let Some(s) = &description {
                     self.descriptions.insert(ident, s.clone());
                 }
+                let tool_call_id = if claude {
+                    first_string(m, &["tool_use_id"])
+                } else {
+                    text(m, "tool_use_id")
+                };
+                let child_agent_path = if claude && task_type == TaskType::Agent {
+                    let spawned = tool_call_id.as_ref().and_then(|id| self.spawns.get(id));
+                    spawned.or_else(|| self.task_paths.get(&task_id)).cloned()
+                } else {
+                    None
+                };
+                if let Some(path) = &child_agent_path {
+                    self.task_paths.insert(task_id.clone(), path.clone());
+                }
                 Some(E::TaskStarted {
                     task_id,
                     task_type,
                     native_type,
+                    subagent_type: first_string(m, &["subagent_type"]),
                     description,
-                    tool_call_id: if claude {
-                        first_string(m, &["tool_use_id"])
-                    } else {
-                        text(m, "tool_use_id")
-                    },
+                    tool_call_id,
                     child_session_id: None,
+                    child_agent_path,
                     model: None,
                     background: if claude {
                         m["is_backgrounded"].as_bool()
@@ -464,6 +502,7 @@ impl StreamProjection {
                 Some(E::TaskUpdated {
                     task_id,
                     status,
+                    child_agent_path: None,
                     description,
                     background: if sub == "task_updated" && claude {
                         patch["is_backgrounded"].as_bool()
@@ -546,10 +585,20 @@ impl Projector for StreamProjection {
             }
             "assistant" | "stream_event" => {
                 if ty == "assistant" && claude {
+                    self.link_task(path, v, &mut ev);
                     if synthetic(v) || v["error"].is_string() || body["stop_reason"] == "refusal" {
                         self.failures.insert(path.clone(), v.clone());
                     } else {
                         self.failures.remove(path);
+                        for b in list(&body["content"]) {
+                            if b["type"] == "tool_use"
+                                && matches!(key(b, "name"), "Agent" | "Task")
+                                && let Some(id) = first_string(b, &["id"])
+                            {
+                                let child = path.iter().chain([&id]).cloned().collect();
+                                self.spawns.insert(id, child);
+                            }
+                        }
                     }
                     if root {
                         self.usage.assistant(body);
@@ -589,6 +638,7 @@ impl Projector for StreamProjection {
                 }
             }
             "user" => {
+                self.link_task(path, v, &mut ev);
                 for b in list(&body["content"]) {
                     if b["type"] == "tool_result"
                         && let Some(id) = text(b, "tool_use_id")

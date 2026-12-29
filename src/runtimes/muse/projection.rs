@@ -215,6 +215,8 @@ impl MuseProjection {
                 }
                 if start {
                     events.push(E::TaskStarted {
+                        subagent_type: None,
+                        child_agent_path: None,
                         task_id,
                         task_type: TaskType::Agent,
                         native_type: None,

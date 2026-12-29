@@ -36,6 +36,7 @@ impl Child {
     fn updated(&self, status: TaskStatus) {
         if let Some(crew) = self.crew.upgrade() {
             crew.task(EventBody::TaskUpdated {
+                child_agent_path: None,
                 task_id: self.info.id.clone(),
                 status: Some(status),
                 description: None,
