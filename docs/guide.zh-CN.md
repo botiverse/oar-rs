@@ -126,7 +126,7 @@ Rust 库和命令行工具的构建、启动都不需要 Node.js。发布包不�
 
 通过 `oar install pi --plan` 或 `Runtime::install_plan` 检查安装步骤。探测和规划可能使用临时缓存执行 `npm prefix -g` 等本地查询，不会下载或安装软件。用 `OAR_<RUNTIME>_BIN` 指定程序时，请使用绝对路径或单独的程序名。探测会忽略相对 PATH 项，不会把当前工作目录当作用户主目录。
 
-安装流程跟进了 [OAR #1632](https://github.com/botiverse/oar/pull/1632)。只有显式调用 `oar install` 或 `Runtime::install` 安装 npm 分发的外部 CLI，才可能触发 Node.js 自举。系统工具链兼容且 npm 全局目录可写时，使用厂商提供的 npm 安装命令。否则可复用兼容工具链、切换到用户目录，或在支持的平台下载 Node.js 24 LTS。解压前会比对官方 SHA-256 清单，校验不符会返回 `checksum_mismatch` 并停止。厂商的 JavaScript SDK 仍不受支持。
+安装流程跟进了 [OAR #1632](https://github.com/oarstack/oar/pull/1632)。只有显式调用 `oar install` 或 `Runtime::install` 安装 npm 分发的外部 CLI，才可能触发 Node.js 自举。系统工具链兼容且 npm 全局目录可写时，使用厂商提供的 npm 安装命令。否则可复用兼容工具链、切换到用户目录，或在支持的平台下载 Node.js 24 LTS。解压前会比对官方 SHA-256 清单，校验不符会返回 `checksum_mismatch` 并停止。厂商的 JavaScript SDK 仍不受支持。
 
 如需指定托管安装位置，请将 `OAR_DATA_DIR` 设置为用户私有目录的**绝对路径**。Rust 安装器拒绝相对路径。Unix 默认使用 `$XDG_DATA_HOME/oar` 或 `~/.local/share/oar`，Windows 使用 `%LOCALAPPDATA%\oar` 或 `~/AppData/Local/oar`。托管的 Pi 自更新沿用原有 npm 目录，并保留共享启动器绑定的较新兼容 Node.js 版本。下载最多跟随十次 HTTPS 重定向。若旧的半成品目录妨碍安装，非空内容会保存在 `toolchains/node/.incomplete-node-*`。
 

@@ -9,7 +9,7 @@ Use Node.js 24, Rust with rustfmt and esbuild (tested with 0.28.2). Run the foll
 ```sh
 mkdir -p .work/upstream
 git -C .work/upstream init
-git -C .work/upstream fetch --depth=1 https://github.com/botiverse/oar.git 5b2abec5bc226c8660e2b4a377a5a51922b688a2
+git -C .work/upstream fetch --depth=1 https://github.com/oarstack/oar.git 5b2abec5bc226c8660e2b4a377a5a51922b688a2
 git -C .work/upstream checkout --detach FETCH_HEAD
 node scripts/verify-upstream.mjs
 npm install --ignore-scripts --omit=optional --prefix .work/reference @botiverse/oar@0.155.4
@@ -42,7 +42,7 @@ Review changes to the API map, imports, catalog and recordings before accepting 
 
 ## Follow a new OAR release
 
-1. Check the [OAR release](https://github.com/botiverse/oar/releases) and confirm the versions in both `packages/oar/package.json` and `packages/cli/package.json`. Set the same version in `Cargo.toml` and refresh the root entry in `Cargo.lock` with `cargo check`. The library and CLI take their version from Cargo.
+1. Check the [OAR release](https://github.com/oarstack/oar/releases) and confirm the versions in both `packages/oar/package.json` and `packages/cli/package.json`. Set the same version in `Cargo.toml` and refresh the root entry in `Cargo.lock` with `cargo check`. The library and CLI take their version from Cargo.
 2. Pin the audited source revision in `src/catalog.rs` and update the commands, Git dependency examples and notices. A revision may include changes after the upstream tag. Document these in both READMEs.
 3. Review the upstream changes and copy `packages/oar/assets` into `assets/upstream`. Keep the selected recordings and peers in `tests/upstream` at their upstream relative paths. Run `node scripts/verify-upstream.mjs` to check the revision, versions and vendored files, then regenerate and review the data.
 4. Run the [verification suite](../README.md#verification) and `cargo package --locked`. Check the version printed by `oar --version` before tagging the validated commit as `oar-v<version>`.
