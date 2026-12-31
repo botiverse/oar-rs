@@ -6,7 +6,7 @@ rust-version = "1.88"
 description = "Rust SDK and CLI for the Open Agent Runtime record stream and coding-agent runtimes"
 license = "Apache-2.0"
 readme = "README.md"
-repository = "https://github.com/botiverse/oar-rs"
+repository = "https://github.com/oarstack/oar-rs"
 keywords = ["agents", "runtime", "mcp", "acp", "cli"]
 categories = ["api-bindings", "command-line-utilities", "asynchronous"]
 # Test recordings, development scripts and process fixtures stay out of the crate.

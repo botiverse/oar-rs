@@ -6,10 +6,10 @@ Third-party brand asset attributions bundled in assets/upstream/brands/
 are documented in assets/upstream/brands/NOTICE.md.
 
 OAR for Rust
-Adapted from botiverse/oar 0.155.4, with updates through commit
+Adapted from oarstack/oar 0.155.4, with updates through commit
 5b2abec5bc226c8660e2b4a377a5a51922b688a2. The original Rust implementation
-was developed in botiverse/oar#1627 at a4f2d28cce15836d825c26f56262b59ca3196259.
-The files in assets/upstream and tests/upstream are from botiverse/oar
+was developed in oarstack/oar#1627 at a4f2d28cce15836d825c26f56262b59ca3196259.
+The files in assets/upstream and tests/upstream are from oarstack/oar
 at the revision above and are provided under its Apache-2.0 license,
 subject to the individual asset notices.
 The implementation, examples, and tests in Rust are new or translated and

@@ -121,7 +121,7 @@ Use a separate pool for each trust domain. Matching includes the executable and 
 
 Building the crate and running the Rust library or CLI requires no Node.js installation. OAR starts vendor executables or calls host-provided Rust implementations. The crate contains no JavaScript SDK or embedded JavaScript. An external vendor CLI or its installer can have its own prerequisites, including npm. Check the vendor distribution before use.
 
-The [catalog](../assets/catalog.json) lists 25 identifiers. Supported operations depend on the adapter and installed version. See the [upstream runtime matrix](https://github.com/botiverse/oar/blob/5b2abec5/docs/spec/runtime-matrix.md) and the Rust-specific limits below.
+The [catalog](../assets/catalog.json) lists 25 identifiers. Supported operations depend on the adapter and installed version. See the [upstream runtime matrix](https://github.com/oarstack/oar/blob/5b2abec5/docs/spec/runtime-matrix.md) and the Rust-specific limits below.
 
 | Selection | Runtime identifiers |
 | --- | --- |
@@ -153,7 +153,7 @@ The commands are `installation`, `install`, `upgrade`, `account`, `models`, `inv
 
 Use `oar install pi --plan` or `Runtime::install_plan` to inspect the stages. Planning and discovery can run local probes such as `npm prefix -g` with a temporary cache. They do not install tools or download packages.
 
-The installer follows [OAR #1632](https://github.com/botiverse/oar/pull/1632). Only an explicit `oar install` or `Runtime::install` can bootstrap Node.js for an external npm CLI. With a compatible system Node.js and a writable npm prefix, the plan uses the vendor's global npm command. Otherwise it can reuse a compatible toolchain, use a private prefix, or download Node.js 24 LTS on supported hosts. OAR verifies the archive against the official SHA-256 manifest before extraction. A mismatch produces `checksum_mismatch` and stops the install. This does not enable JavaScript SDK integrations.
+The installer follows [OAR #1632](https://github.com/oarstack/oar/pull/1632). Only an explicit `oar install` or `Runtime::install` can bootstrap Node.js for an external npm CLI. With a compatible system Node.js and a writable npm prefix, the plan uses the vendor's global npm command. Otherwise it can reuse a compatible toolchain, use a private prefix, or download Node.js 24 LTS on supported hosts. OAR verifies the archive against the official SHA-256 manifest before extraction. A mismatch produces `checksum_mismatch` and stops the install. This does not enable JavaScript SDK integrations.
 
 For a managed install, set `OAR_DATA_DIR` to an **absolute** private directory. The Rust installer rejects relative overrides. Defaults are `$XDG_DATA_HOME/oar` or `~/.local/share/oar` on Unix, and `%LOCALAPPDATA%\oar` or `~/AppData/Local/oar` on Windows. The toolchains and CLI launchers live below this root. A managed Pi self-update keeps the same npm prefix and preserves a newer compatible Node.js binding shared by other launchers. Downloads follow up to ten HTTPS redirects. If a partial toolchain blocks publication, OAR preserves nonempty remnants under `toolchains/node/.incomplete-node-*`.
 
